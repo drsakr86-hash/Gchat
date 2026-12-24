@@ -3,8 +3,10 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /chats/{chatId}/{file=**} {
+      function isMember() { return request.auth != null && request.auth.uid in chatId.split('_'); }
       // The app only uploads new files and asks for their link. Nobody may list, replace or delete.
-      allow get, create: if request.auth != null && request.auth.uid in chatId.split('_');
+      allow get: if isMember();
+      allow create: if isMember() && resource == null; // Storage calls overwriting a file "create" too
     }
   }
 }
