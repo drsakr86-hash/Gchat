@@ -681,6 +681,14 @@ function notifBtn(text,onclick){
 }
 
 async function setupFCM(){
+  // تطبيق الأندرويد: الإذن والتسجيل من التطبيق نفسه (bridge.js)
+  if(window.GchatApp){
+    const p=GchatApp.permission();
+    if(p==='granted')registerPush();
+    else if(p==='denied')notifBtn('🔕 الإشعارات مقفولة من إعدادات الموبايل');
+    else notifBtn('🔔 تفعيل الإشعارات',async()=>{await GchatApp.requestPermission();setupFCM();});
+    return;
+  }
   if(!('serviceWorker' in navigator)||!('Notification' in window)||!(await isSupported().catch(()=>false))){notifBtn('');return;}
   if(Notification.permission==='granted')registerPush();
   else if(Notification.permission==='denied')notifBtn('🔕 الإشعارات مقفولة من إعدادات المتصفح');
@@ -692,15 +700,19 @@ async function registerPush(){
   const user=me;
   notifBtn('⏳ جاري تفعيل الإشعارات...');
   try{
-    await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
-    const reg=await navigator.serviceWorker.ready;
-    const token=await getToken(getMessaging(fbApp),{serviceWorkerRegistration:reg});
+    let token;
+    if(window.GchatApp)token=await GchatApp.getToken();
+    else{
+      await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
+      const reg=await navigator.serviceWorker.ready;
+      token=await getToken(getMessaging(fbApp),{serviceWorkerRegistration:reg});
+    }
     if(!token||!me||me.uid!==user.uid)return;
     await updateDoc(doc(db,'users',user.uid),{fcmTokens:arrayUnion(token)});
     pushToken=token;notifBtn('');
   }catch(err){
     console.warn('push',err);
-    notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة ('+(err.code||err.name||'error')+')',registerPush);
+    notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة ('+(err.code||String(err.message||err.name||'error').slice(0,60))+')',registerPush);
   }
 }
 
@@ -710,7 +722,7 @@ async function removePush(){
   const token=pushToken;pushToken=null;
   try{
     await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayRemove(token)});
-    await deleteToken(getMessaging(fbApp));
+    if(window.GchatApp)await GchatApp.deleteToken();else await deleteToken(getMessaging(fbApp));
   }catch(e){console.warn('push off',e);}
 }
 
@@ -718,6 +730,8 @@ async function removePush(){
 navigator.serviceWorker?.addEventListener('message',e=>{
   if(e.data?.type==='open-chat'&&me&&e.data.senderId)openChat(e.data.chatId,e.data.senderId);
 });
+// الأندرويد: ضغطة على إشعار والتطبيق شغال
+window.GchatOpen=(cid,oid)=>{if(me&&cid===gid(me.uid,oid))openChat(cid,oid);};
 async function openChatFromLink(){
   const p=new URLSearchParams(location.search),cid=p.get('chat'),oid=p.get('from');
   if(!cid||!oid)return;
@@ -1117,7 +1131,7 @@ function renderMsgs(msgs){
           <div class="file-info">
             <div class="file-name">${m.fileName||'ملف'}</div>
             <div class="file-size">${fmtSize(m.fileSize||0)}</div>
-            <button class="file-dl" onclick="downloadFile('${m.fileUrl}','${m.fileName||'file'}'))">⬇️ تحميل</button>
+            <button class="file-dl" onclick="downloadFile('${m.fileUrl}','${m.fileName||'file'}')">⬇️ تحميل</button>
           </div>
         </div>${te}</div>`;
   }else if(m.type==='audio'){
