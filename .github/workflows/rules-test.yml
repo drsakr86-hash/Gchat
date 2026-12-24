@@ -1,7 +1,7 @@
 name: Firestore rules test
 on:
   push:
-    paths: ['firestore.rules', 'rules-test/**', '.github/workflows/rules-test.yml']
+    paths: ['firestore.rules', 'storage.rules', 'rules-test/**', '.github/workflows/rules-test.yml']
 permissions:
   contents: read
 jobs:
