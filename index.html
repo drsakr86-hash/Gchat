@@ -484,6 +484,7 @@ body.light-mode .emj-panel{background:#fff}
         </div>
       </div>
       <button class="new-btn" onclick="openNew()">+ بدء محادثة جديدة</button>
+      <button id="notif-btn" style="display:none;margin:0 12px 8px;padding:9px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--text);font-family:'Cairo',sans-serif;font-size:12px;font-weight:600;cursor:pointer"></button>
       <div class="contacts" id="contacts"><div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">جاري التحميل...</div></div>
     </div>
 
@@ -652,7 +653,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/fireba
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile, sendEmailVerification, sendPasswordResetEmail, reauthenticateWithCredential, EmailAuthProvider, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs, addDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, where, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
-import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
+import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 
 const FC = {
   apiKey:"AIzaSyDWkoKwK7sgKOQ-8eTiMaLtCX0NwbWQC7Y",
@@ -663,57 +664,68 @@ const FC = {
   appId:"1:438618691190:web:9dd86082d9ba927366b157"
 };
 
-// ⚠️ استبدل هذا بـ VAPID key من Firebase Console
-// Firebase Console → Project Settings → Cloud Messaging → Web Push certificates → Generate key pair
-const VAPID_KEY = "P28Gv4txWeHfu0IyJP2tq1GKIR4R3YJWvZ6oDDT_XbQ";
-
 const fbApp=initializeApp(FC);
 const auth=getAuth(fbApp);
 const db=getFirestore(fbApp);
 const storage=getStorage(fbApp);
-const messaging=getMessaging(fbApp);
 
-// ─── SERVICE WORKER + FCM SETUP ───────────────────────────
-async function setupFCM(){
-  if(!('serviceWorker' in navigator)||!('Notification' in window)) return;
-  try {
-    // سجّل الـ Service Worker
-    const reg = await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
+// ─── NOTIFICATIONS ────────────────────────────────────────
+// الإشعار والتطبيق مقفول بيبعته السيرفر (functions/index.js) وبيعرضه firebase-messaging-sw.js.
+// هنا بس بنسجّل الجهاز ده في users/{uid}.fcmTokens. كل جهاز بيتسجل لوحده.
+let pushToken=null;
 
-    // اطلب إذن الإشعارات
-    const perm = await Notification.requestPermission();
-    if(perm !== 'granted') return;
-
-    // احصل على FCM Token
-    const token = await getToken(messaging, {
-      vapidKey: VAPID_KEY,
-      serviceWorkerRegistration: reg
-    });
-
-    if(token && me){
-      await updateDoc(doc(db,'users',me.uid),{ fcmToken: token });
-      console.log('FCM Token saved ✅');
-    }
-
-    // ── رسائل لما التطبيق في الـ foreground ──
-    onMessage(messaging, payload => {
-      const { title, body } = payload.notification || {};
-      const data = payload.data || {};
-      if(data.chatId !== chatId){
-        toast(title||'رسالة جديدة', body||'...', data.senderColor||'#e53e3e');
-        snd('recv');
-      }
-    });
-
-  } catch(err){ console.log('FCM:', err.message); }
+function notifBtn(text,onclick){
+  const b=document.getElementById('notif-btn');
+  b.style.display=text?'block':'none';
+  b.textContent=text||'';b.onclick=onclick||null;b.disabled=!onclick;
 }
 
-// ─── BACKGROUND NOTIFICATION (بدون Cloud Function) ──────────
-// لما المستخدم يفتح التطبيق بعد ما كان مقفول،
-// الـ Service Worker بيعرض الإشعار مباشرة.
-// وده بيشتغل بالـ Firestore listener — لما تيجي رسالة جديدة
-// والتطبيق في الخلفية، الـ SW يشوفها ويعمل notification.
+async function setupFCM(){
+  if(!('serviceWorker' in navigator)||!('Notification' in window)||!(await isSupported().catch(()=>false))){notifBtn('');return;}
+  if(Notification.permission==='granted')registerPush();
+  else if(Notification.permission==='denied')notifBtn('🔕 الإشعارات مقفولة من إعدادات المتصفح');
+  // الإذن لازم يتطلب من ضغطة زر، المتصفح ممكن يتجاهل الطلب التلقائي
+  else notifBtn('🔔 تفعيل الإشعارات',async()=>{await Notification.requestPermission();setupFCM();});
+}
 
+async function registerPush(){
+  const user=me;
+  notifBtn('⏳ جاري تفعيل الإشعارات...');
+  try{
+    await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
+    const reg=await navigator.serviceWorker.ready;
+    const token=await getToken(getMessaging(fbApp),{serviceWorkerRegistration:reg});
+    if(!token||!me||me.uid!==user.uid)return;
+    await updateDoc(doc(db,'users',user.uid),{fcmTokens:arrayUnion(token)});
+    pushToken=token;notifBtn('');
+  }catch(err){
+    console.warn('push',err);
+    notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة ('+(err.code||err.name||'error')+')',registerPush);
+  }
+}
+
+// قبل الخروج: الجهاز ده ما يستقبلش رسايل الحساب ده تاني
+async function removePush(){
+  if(!pushToken||!me)return;
+  const token=pushToken;pushToken=null;
+  try{
+    await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayRemove(token)});
+    await deleteToken(getMessaging(fbApp));
+  }catch(e){console.warn('push off',e);}
+}
+
+// الضغط على الإشعار يفتح المحادثة نفسها
+navigator.serviceWorker?.addEventListener('message',e=>{
+  if(e.data?.type==='open-chat'&&me&&e.data.senderId)openChat(e.data.chatId,e.data.senderId);
+});
+async function openChatFromLink(){
+  const p=new URLSearchParams(location.search),cid=p.get('chat'),oid=p.get('from');
+  if(!cid||!oid)return;
+  history.replaceState(null,'',location.pathname);
+  if(cid===gid(me.uid,oid))openChat(cid,oid);
+}
+
+// ─── IN-APP ALERT (والتطبيق مفتوح قدامك) ──────────────────
 function listenForNotifications(){
   if(!me) return;
   // نستمع للرسائل الجديدة على كل المحادثات
@@ -732,18 +744,8 @@ function listenForNotifications(){
         const oid = cv.members.find(m=>m!==me.uid);
         const uSnap = await getDoc(doc(db,'users',oid));
         const senderName = uSnap.data()?.name || 'رسالة جديدة';
-        // عرض notification مباشرة من المتصفح
-        if(Notification.permission === 'granted' && document.hidden){
-          new Notification(`💬 ${senderName}`, {
-            body: cv.lastMsg,
-            icon: '/Gchat/icon.png',
-            badge: '/Gchat/icon.png',
-            tag: change.doc.id,
-            renotify: true,
-            vibrate: [200,100,200],
-            data: { chatId: change.doc.id, oid }
-          });
-        } else if(!document.hidden){
+        // والتطبيق في الخلفية، الـ Service Worker هو اللي بيعرض الإشعار
+        if(!document.hidden){
           // التطبيق مفتوح → toast بس
           toast(senderName, cv.lastMsg, gc(oid));
           snd('recv');
@@ -798,8 +800,6 @@ function toast(name,msg,color){
   t.classList.add('show');
   if(toastT)clearTimeout(toastT);
   toastT=setTimeout(()=>t.classList.remove('show'),4000);
-  if('Notification'in window&&Notification.permission==='granted'&&document.hidden)
-    new Notification('💬 '+name,{body:msg});
   snd('receive');
 }
 
@@ -932,7 +932,7 @@ window.doChangePwd=async()=>{
   }
 };
 
-window.doLogout=()=>signOut(auth);
+window.doLogout=async()=>{await Promise.race([removePush(),new Promise(r=>setTimeout(r,4000))]);await signOut(auth);};
 
 onAuthStateChanged(auth,async user=>{
   if(user){
@@ -946,6 +946,7 @@ onAuthStateChanged(auth,async user=>{
     loadCvs();
     setupFCM();
     listenForNotifications();
+    openChatFromLink();
   }else{
     me=null;
     document.getElementById('auth-screen').style.display='flex';
