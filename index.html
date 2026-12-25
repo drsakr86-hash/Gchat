@@ -1186,6 +1186,8 @@ function loadCvs(){
 
 function renderCvs(cvs){
   const el=document.getElementById('contacts');
+  // محادثة «اتحذفت عندي» تفضل مخفية لحد ما توصل رسالة جديدة
+  cvs=cvs.filter(c=>!(c.lastTime&&c.hiddenPreview?.[me.uid]===`gone:${c.lastTime.toMillis()}`));
   if(!cvs.length){el.innerHTML='<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">لا توجد محادثات<br><small>ابدأ محادثة جديدة 👆</small></div>';return;}
   el.innerHTML=cvs.map(c=>{
     const u=c.ou,color=gc(u.uid),time=c.lastTime?fmt(c.lastTime.toDate()):'';
@@ -1216,7 +1218,9 @@ async function listMenu(cid){
   if(!c||askDone)return;
   const group=c.ou.group,leave=group&&c.admin!==me.uid;
   const label=leave?'🚪 الخروج من المجموعة':group?'🗑️ حذف المجموعة للجميع':'🗑️ حذف المحادثة عند الطرفين';
-  if(!await ask(c.ou.name,'',[{label,value:'yes',danger:true}]))return;
+  const pick=await ask(c.ou.name,'',[{label:'حذف المحادثة عندي بس',value:'mine'},{label,value:'yes',danger:true}]);
+  if(!pick)return;
+  if(pick==='mine')return removeForMe(cid);
   const text=leave?'مش هتشوف رسائلها بعد كده.':group?'كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.':'كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.';
   const title=leave?'الخروج من المجموعة؟':group?'حذف المجموعة؟':'حذف المحادثة؟';
   if(!await ask(title,text,[{label:leave?'خروج':'حذف نهائي',value:'yes',danger:true}]))return;
@@ -1680,12 +1684,32 @@ window.openChatMenu=()=>{
     html+=chatData.members.map(u=>`<div class="row-item"><span>${esc(nameOf(u))}${u===chatData.admin?' (المشرف)':''}</span>${admin&&u!==me.uid?`<button data-cm="remove" data-id="${esc(u)}">إزالة</button>`:''}</div>`).join('');
     if(admin)html+=`<input type="email" id="cm-email" placeholder="بريد عضو جديد" style="margin-top:10px"/>${button('+ إضافة عضو','add')}
       <input type="text" id="cm-name" maxlength="60" value="${esc(chatData.name)}" style="margin-top:10px"/>${button('حفظ الاسم','rename')}`;
-    html+=button('🚪 الخروج من المجموعة','leave',true);
+    html+=button('حذف المحادثة عندي بس','mine')+button('🚪 الخروج من المجموعة','leave',true);
     if(admin)html+=button('🗑️ حذف المجموعة للجميع','delete',true);
-  }else html+=button('🗑️ حذف المحادثة عند الطرفين','delete',true);
+  }else html+=button('حذف المحادثة عندي بس','mine')+button('🗑️ حذف المحادثة عند الطرفين','delete',true);
   body.innerHTML=html;
   document.getElementById('chat-modal').classList.add('show');
 };
+
+// «عندي بس»: كل الرسائل الحالية تتخفي عندي والمحادثة تخرج من قايمتي، والطرف التاني ما يتأثرش
+async function removeForMe(cid){
+  const c=allCvs.find(x=>x.id===cid);
+  if(!c||!await ask('حذف المحادثة عندك بس؟','رسائلها هتختفي عندك ومفيش استرجاع، وهتفضل موجودة عند الباقيين.',[{label:'حذف عندي',value:'yes',danger:true}]))return;
+  try{
+    const since=c.ou.group?[where('time','>=',c.joinedAt[me.uid])]:[];
+    const snap=await getDocs(query(collection(db,'conversations',cid,'messages'),...since));
+    const todo=snap.docs.filter(d=>!d.data().hiddenFor?.includes(me.uid));
+    for(let i=0;i<todo.length;i+=400){
+      const batch=writeBatch(db);
+      todo.slice(i,i+400).forEach(d=>batch.update(doc(db,'conversations',cid,'messages',d.id),{hiddenFor:arrayUnion(me.uid)}));
+      await batch.commit();
+    }
+    const change={[`unreadCount.${me.uid}`]:0};
+    if(c.lastTime)change[`hiddenPreview.${me.uid}`]=`gone:${c.lastTime.toMillis()}`;
+    await updateDoc(doc(db,'conversations',cid),change);
+    if(chatId===cid)goBack();
+  }catch(e){console.warn('remove for me',e.code);showNotif('تعذر حذف المحادثة','error');}
+}
 
 async function deleteWholeChat(cid){
   showNotif('جاري الحذف...','info');
@@ -1701,7 +1725,9 @@ document.getElementById('cm-body').addEventListener('click',async e=>{
   const act=el.dataset.cm,cid=chatId,cvRef=doc(db,'conversations',cid),group=otherUser.group;
   modalError('cm-err','');
   try{
-    if(act==='delete'){
+    if(act==='mine'){
+      closeModal('chat-modal');await removeForMe(cid);
+    }else if(act==='delete'){
       closeModal('chat-modal');
       const text=group?'كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.':'كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.';
       if(await ask(group?'حذف المجموعة؟':'حذف المحادثة؟',text,[{label:'حذف نهائي',value:'yes',danger:true}]))await deleteWholeChat(cid);
