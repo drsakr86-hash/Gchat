@@ -17,7 +17,7 @@ const snapDoc = path => { const d = S.docs.get(path); return { id: path.split('/
 function run(q) {
   let r = [...S.docs.keys()].filter(k => k.startsWith(q.path + '/') && k.split('/').length === q.path.split('/').length + 1);
   for (const p of q.parts || []) {
-    if (p.where) { const [f, op, v] = p.where; r = r.filter(k => op === '==' ? S.docs.get(k)[f] === v : S.docs.get(k)[f]?.includes(v)); }
+    if (p.where) { const [f, op, v] = p.where; r = r.filter(k => { const x = S.docs.get(k)[f]; return op === '==' ? x === v : op === '>=' ? x?.ms >= v.ms : x?.includes(v); }); }
     if (p.orderBy) r.sort((a, b) => S.docs.get(a)[p.orderBy].ms - S.docs.get(b)[p.orderBy].ms);
     if (p.limit) r = r.slice(0, p.limit);
     if (p.limitToLast) r = r.slice(-p.limitToLast);
@@ -43,7 +43,7 @@ function apply(path, data, merge) {
   for (const [key, v] of Object.entries(data)) {
     const parts = key.split('.'); let o = out; while (parts.length > 1) { const p = parts.shift(); o = o[p] = { ...(o[p] || {}) }; }
     const k = parts[0];
-    if (v?.op === 'ts') o[k] = new Ts(Date.now()); else if (v?.op === 'inc') o[k] = (o[k] || 0) + v.n; else if (v?.op === 'del') delete o[k];
+    if (v?.op === 'ts') o[k] = new Ts(Date.now()); else if (k === 'joinedAt' && v && !v.op) o[k] = Object.fromEntries(Object.keys(v).map(u => [u, new Ts(Date.now())])); else if (v?.op === 'inc') o[k] = (o[k] || 0) + v.n; else if (v?.op === 'del') delete o[k];
     else if (v?.op === 'union') o[k] = [...new Set([...(o[k] || []), ...v.v])]; else if (v?.op === 'remove') o[k] = (o[k] || []).filter(x => !v.v.includes(x)); else o[k] = v;
   }
   S.docs.set(path, out); S.log.push({ path, data, merge }); flush();
