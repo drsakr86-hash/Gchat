@@ -107,3 +107,19 @@ test('the sender can delete but not rewrite or bring back', async () => {
 test('chat settings: only the known fields', async () => {
   await no(updateDoc(doc(b, 'conversations/a_b'), { owner: 'b' })); await no(updateDoc(doc(b, 'conversations/a_b'), { members: ['b', 'x'] }));
 });
+
+test('the notification registry is closed to every client, the owner included', async () => {
+  const paths = ['privateUserData/a', 'privateUserData/a/fcmTokens/d1', 'fcmDevices/d1', 'fcmTokenOwners/h1', 'fcmRate/a'];
+  await env.withSecurityRulesDisabled(async c => { for (const p of paths) await setDoc(doc(c.firestore(), p), { token: 't', uid: 'a', activeDevices: [] }); });
+  for (const who of [a, b, anon]) {
+    for (const p of paths) {
+      await no(getDoc(doc(who, p)));
+      await no(setDoc(doc(who, p), { token: 'x' }));
+      await no(updateDoc(doc(who, p), { uid: 'b' }));
+      await no(deleteDoc(doc(who, p)));
+    }
+    for (const col of ['privateUserData', 'privateUserData/a/fcmTokens', 'fcmDevices', 'fcmTokenOwners', 'fcmRate']) await no(getDocs(collection(who, col)));
+  }
+  const { collectionGroup } = await import('firebase/firestore');
+  await no(getDocs(collectionGroup(a, 'fcmTokens')));
+});

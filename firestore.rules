@@ -27,6 +27,15 @@ service cloud.firestore {
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) || validName());
     }
 
+    // Notification registry: written and read only by Cloud Functions (which bypass these rules).
+    match /privateUserData/{userId} {
+      allow read, write: if false;
+      match /{document=**} { allow read, write: if false; }
+    }
+    match /fcmDevices/{deviceId} { allow read, write: if false; }
+    match /fcmTokenOwners/{tokenHash} { allow read, write: if false; }
+    match /fcmRate/{userId} { allow read, write: if false; }
+
     match /conversations/{chatId} {
       function members() { return get(/databases/$(database)/documents/conversations/$(chatId)).data.members; }
       function isMember() { return verified() && uid() in members(); }
