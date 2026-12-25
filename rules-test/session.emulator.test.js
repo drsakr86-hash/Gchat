@@ -42,15 +42,21 @@ test('new account and e-mail confirmation: the old list is used', async () => {
   const u = await account(), before = await u.read();
   assert.ok(before.validSince <= before.createdAt, JSON.stringify(before));
   assert.deepEqual(await u.list(), ['old-token']);
+  // A registered device record with the real sign-in time is sent too.
+  const authTime = JSON.parse(Buffer.from(u.idToken.split('.')[1], 'base64url')).auth_time;
+  await getFirestore(app).doc(`privateUserData/${u.localId}/fcmTokens/d1`).set({ token: 'mine', platform: 'web', authTime });
+  assert.deepEqual((await u.list()).sort(), ['mine', 'old-token']);
   await pause(2000);
   await verifyEmail(u);   // every Gchat user does this; it must not look like a password change
   assert.deepEqual(await u.read(), before);
-  assert.deepEqual(await u.list(), ['old-token']);
+  assert.deepEqual((await u.list()).sort(), ['mine', 'old-token']);
 });
 
 test('password change seconds after sign-up: the old list is not used', async () => {
   const u = await account();
   await verifyEmail(u);
+  await getFirestore(app).doc(`privateUserData/${u.localId}/fcmTokens/d1`)
+    .set({ token: 'mine', platform: 'web', authTime: (await u.read()).createdAt });
   await pause(2000);
   await client('update', { idToken: u.idToken, password: 'second-password' });
   const after = await u.read();

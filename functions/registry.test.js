@@ -166,6 +166,32 @@ test('password change, disabled account or unreadable session', async () => {
   assert.deepEqual(await s.sendList('alice', ['old', 'mine'], null), []);
 });
 
+test('without a positive whole validSince nothing is sent: neither registered devices nor the old list', async () => {
+  const s = setup(), d = await testDevice();
+  await s.join(d, 'alice', 'mine', '', 'web', 100);
+  const send = over => s.sendList('alice', ['old'], { disabled: false, validSince: 50, createdAt: 50, ...over });
+  assert.deepEqual(await send({}), ['mine', 'old']);
+  for (const bad of [undefined, null, NaN, Infinity, -Infinity, 0, -5, 50.5, '50', '', true, false, [], [50], {}, 2 ** 53])
+    assert.deepEqual(await send({ validSince: bad }), [], 'validSince ' + String(bad));
+  for (const disabled of [true, undefined, null, 0, 'false'])
+    assert.deepEqual(await send({ disabled }), [], 'disabled ' + String(disabled));
+  for (const session of [null, undefined, {}]) assert.deepEqual(await s.reg.targets('alice', ['old'], session), []);
+});
+
+test('a record whose authTime is missing or invalid is never sent', async () => {
+  const s = setup(), d = await testDevice();
+  await s.join(d, 'alice', 'mine', '', 'web', 100);
+  const ref = s.db.doc(`privateUserData/alice/fcmTokens/${d.deviceId}`), good = (await ref.get()).data();
+  for (const bad of [undefined, null, NaN, Infinity, 0, -1, 100.5, '100', true, [100], {}]) {
+    await ref.set({ ...good, authTime: bad });
+    assert.deepEqual(await s.sendList('alice', [], { disabled: false, validSince: 50 }), [], 'authTime ' + String(bad));
+  }
+  for (const [authTime, sent] of [[49, []], [50, ['mine']], [51, ['mine']]]) {
+    await ref.set({ ...good, authTime });
+    assert.deepEqual(await s.sendList('alice', [], { disabled: false, validSince: 50 }), sent, 'authTime ' + authTime);
+  }
+});
+
 test('dead token removal is exact, and the device can come back', async () => {
   const s = setup(), d = await testDevice();
   const a = await s.join(d, 'alice', 't2');

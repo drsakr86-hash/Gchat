@@ -13,7 +13,6 @@ export const MAX_DEVICES = 20;
 export const MAX_REGISTRATIONS_PER_HOUR = 30;   // requests that change the registry
 export const MAX_CALLS_PER_HOUR = 300;          // every signed request, repeats and refusals included
 const HOUR = 3600_000;
-const NEW_ACCOUNT_SECONDS = 60;
 
 // Whole seconds from one of the Admin SDK's date strings: null if absent, NaN if anything else.
 const seconds = v => v === undefined || v === null ? null
@@ -30,9 +29,9 @@ export const sessionFrom = user => ({
 // are there, and the revocation time (set at sign-up, moved by a password change or reset) is not
 // later than the creation time. Anything missing, invalid or later means false.
 // Limit: both are whole seconds, so a change within the second of sign-up cannot be seen.
-const neverRevoked = s => s.disabled === false
-  && Number.isInteger(s.validSince) && Number.isInteger(s.createdAt)
-  && s.createdAt > 0 && s.validSince > 0 && s.validSince <= s.createdAt;
+const validTime = v => Number.isSafeInteger(v) && v > 0;   // never compare anything else
+const usable = s => !!s && s.disabled === false && validTime(s.validSince);
+const neverRevoked = s => validTime(s.createdAt) && s.validSince <= s.createdAt;
 
 export function createRegistry({ db, project, now = () => new Date(), newNonce = () => randomBytes(16).toString('base64url') }) {
   const userRef = uid => db.doc(`privateUserData/${uid}`);
@@ -189,20 +188,21 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
 
   // The tokens to send to one user: the new private records first, then old-list tokens
   // that no registered device has claimed. `session` = {disabled, validSince, createdAt} from
-  // sessionFrom(), or null if it could not be read (then nothing is sent).
+  // sessionFrom(). Nothing at all is sent unless it was read, the account is enabled and validSince
+  // is a positive whole number.
   async function targets(uid, legacyTokens, session) {
+    if (!usable(session)) return [];
     const out = new Map();
-    if (session && !session.disabled) {
-      const records = await db.collection(`privateUserData/${uid}/fcmTokens`).get();
-      for (const d of records.docs) {
-        const x = d.data();
-        if (x.authTime >= session.validSince) out.set(x.token, { token: x.token, platform: x.platform, deviceId: d.id, tokenHash: x.tokenHash });
-      }
+    const records = await db.collection(`privateUserData/${uid}/fcmTokens`).get();
+    for (const d of records.docs) {
+      const x = d.data();
+      if (validTime(x.authTime) && x.authTime >= session.validSince)
+        out.set(x.token, { token: x.token, platform: x.platform, deviceId: d.id, tokenHash: x.tokenHash });
     }
     const old = [...new Set(legacyTokens || [])].filter(t => typeof t === 'string' && t && !out.has(t));
     // Old-list tokens carry no sign-in time, so none of them can be told apart after a password change:
     // they are used only while Auth proves that no session was ever revoked.
-    if (old.length && session && neverRevoked(session)) {
+    if (old.length && neverRevoked(session)) {
       const owners = await db.getAll(...old.map(t => ownerRef(sha256hex(t))));
       old.forEach((t, i) => { if (!owners[i].exists) out.set(t, { token: t, platform: 'unknown' }); });
     }
