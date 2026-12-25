@@ -1468,7 +1468,7 @@ window.openChat=async(cid,oid)=>{
       if(item){item.ou=fresh;renderCvs(allCvs);}
     }}catch(e){}
     if(seq!==openSeq)return;
-    otherUser=other;setHeader(other.name,other.username?'@'+other.username:other.about||'',gc(oid),gl(other.name),other.photo);
+    otherUser=other;setHeader(other.name,other.username?'\u2066@'+other.username+'\u2069':other.about||'',gc(oid),gl(other.name),other.photo);
   }
   applyBlocked();
   document.getElementById('empty').style.display='none';
