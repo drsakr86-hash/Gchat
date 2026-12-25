@@ -1,0 +1,109 @@
+// Runs firestore.rules in the local emulator with invented users. Never touches the real project.
+import test, { before, after, beforeEach } from 'node:test';
+import fs from 'node:fs';
+import { initializeTestEnvironment, assertSucceeds as ok, assertFails as no } from '@firebase/rules-unit-testing';
+import { doc, collection, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit, arrayUnion, arrayRemove, serverTimestamp, deleteField, writeBatch, increment, Timestamp } from 'firebase/firestore';
+
+let env, a, b, x, anon;
+const as = (u, extra = {}) => env.authenticatedContext(u, { email: u + '@t', email_verified: true, ...extra });
+const file = (p, chat = 'a_b') => `https://firebasestorage.googleapis.com/v0/b/x.app/o/chats%2F${chat}%2F${p}?alt=media&token=t`;
+// What index.html writes: server time, and the sender as the only reader.
+const msg = (from, extra = {}) => ({ type: 'text', text: 'yo', senderId: from, time: serverTimestamp(), readBy: [from], ...extra });
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-gchat', firestore: { host: '127.0.0.1', port: 8085, rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+  [a, b, x] = ['a', 'b', 'x'].map(u => as(u).firestore()); anon = env.unauthenticatedContext().firestore();
+});
+after(() => env.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c => {
+    const d = c.firestore();
+    for (const u of ['a', 'b', 'x']) await setDoc(doc(d, 'users', u), { uid: u, name: u, email: u + '@t' });
+    await setDoc(doc(d, 'conversations/a_b'), { members: ['a', 'b'], lastMsg: '', unreadCount: { a: 1 } });
+    await setDoc(doc(d, 'conversations/a_b/messages/m'), { text: 'hi', senderId: 'a', time: 1, readBy: ['a'] });
+  });
+});
+const M = 'conversations/a_b/messages';
+
+test('a stranger cannot read or change a chat', async () => {
+  await no(getDoc(doc(x, 'conversations/a_b'))); await no(getDocs(collection(x, M))); await no(getDocs(collection(x, 'conversations')));
+  await no(addDoc(collection(x, M), { text: 'x', senderId: 'x' })); await no(updateDoc(doc(x, 'conversations/a_b'), { members: ['a', 'b', 'x'] }));
+  await no(deleteDoc(doc(x, M, 'm'))); await no(getDoc(doc(anon, 'users/a')));
+});
+test('everything the app does still works for members', async () => {
+  await ok(getDocs(query(collection(b, 'users'), where('email', '==', 'a@t'), limit(1)))); await ok(updateDoc(doc(b, 'users/b'), { fcmTokens: arrayUnion('t') }));
+  await ok(getDocs(query(collection(b, 'conversations'), where('members', 'array-contains', 'b')))); await ok(getDoc(doc(b, 'conversations/a_b')));
+  await ok(getDocs(query(collection(b, M), orderBy('time'), limit(100)))); await ok(addDoc(collection(b, M), msg('b')));
+  await ok(updateDoc(doc(b, 'conversations/a_b'), { lastMsg: 'yo', 'unreadCount.a': 2, pinnedMsgId: 'm', disappearAfter: 5 }));
+  await ok(updateDoc(doc(b, M, 'm'), { readBy: arrayUnion('b') })); await ok(updateDoc(doc(b, M, 'm'), { 'reactions.b': '👍' }));
+  await ok(updateDoc(doc(a, M, 'm'), { deleted: true, text: '' }));
+  await ok(setDoc(doc(b, 'conversations/a_b/typing/b'), { isTyping: true })); await ok(getDoc(doc(a, 'conversations/a_b/typing/b')));
+});
+test('starting a new chat works', async () => {
+  await ok(getDoc(doc(a, 'conversations/a_x'))); await ok(setDoc(doc(a, 'conversations/a_x'), { members: ['a', 'x'], lastMsg: '' }));
+  await no(setDoc(doc(x, 'conversations/fake'), { members: ['a', 'b'] }));
+});
+test('no impersonation: other sender, other text, other profile', async () => {
+  await no(addDoc(collection(b, M), { text: 'x', senderId: 'a' })); await no(updateDoc(doc(b, M, 'm'), { text: 'changed' })); await no(updateDoc(doc(b, 'users/a'), { name: 'z' }));
+  await ok(setDoc(doc(as('n').firestore(), 'users/n'), { uid: 'n', name: 'n', email: 'n@t' }));
+});
+
+test('an unconfirmed e-mail reaches nothing but its own profile', async () => {
+  const u = as('a', { email_verified: false }).firestore();
+  await no(getDoc(doc(u, 'conversations/a_b'))); await no(getDocs(query(collection(u, M), limit(10)))); await no(addDoc(collection(u, M), msg('a')));
+  await no(getDoc(doc(u, 'users/b'))); await ok(getDoc(doc(u, 'users/a')));
+  await ok(setDoc(doc(as('n', { email_verified: false }).firestore(), 'users/n'), { uid: 'n', name: 'n', email: 'n@t', createdAt: serverTimestamp() }));
+});
+test('nobody can pose as another address or download the user list', async () => {
+  await no(updateDoc(doc(x, 'users/x'), { email: 'a@t' }));
+  await no(setDoc(doc(as('n').firestore(), 'users/n'), { uid: 'n', name: 'n', email: 'a@t' }));
+  await no(getDocs(collection(x, 'users'))); await no(getDocs(query(collection(x, 'users'), limit(2))));
+  await ok(updateDoc(doc(x, 'users/x'), { email: 'x@t', fcmTokens: arrayRemove('gone') }));
+});
+test('a third person cannot take or forge another pair\'s chat', async () => {
+  await env.clearFirestore();
+  await no(setDoc(doc(x, 'conversations/a_b'), { members: ['a', 'x'], lastMsg: '' }));
+  await no(setDoc(doc(x, 'conversations/a_b'), { members: ['x', 'a'], lastMsg: '' }));
+  await no(setDoc(doc(a, 'conversations/a_a'), { members: ['a', 'a'], lastMsg: '' }));
+  await ok(setDoc(doc(b, 'conversations/a_b'), { members: ['b', 'a'], lastMsg: '', lastTime: serverTimestamp() }));
+});
+test('every message type the app sends is accepted, with the counter, in one batch', async () => {
+  const at = Timestamp.fromMillis(Date.now() + 30000);
+  for (const m of [
+    msg('b', { disappearAt: at, expireAt: at, replyTo: { id: 'm', text: 'hi', senderName: 'a' } }),
+    msg('b', { type: 'image', text: deleteField(), imageUrl: file('1.jpg') }),
+    msg('b', { type: 'audio', text: deleteField(), audioUrl: file('v.webm'), duration: 3 }),
+    msg('b', { type: 'file', text: deleteField(), fileUrl: file('files%2Fr.pdf'), fileName: 'r.pdf', fileSize: 9 })
+  ]) {
+    const data = Object.fromEntries(Object.entries(m).filter(([k]) => !(k === 'text' && m.type !== 'text')));
+    const batch = writeBatch(b);
+    batch.set(doc(collection(b, M)), data);
+    batch.update(doc(b, 'conversations/a_b'), { lastMsg: 'x', lastTime: serverTimestamp(), 'unreadCount.a': increment(1) });
+    await ok(batch.commit());
+  }
+});
+test('forged or oversized messages are refused', async () => {
+  const bad = [
+    msg('b', { text: 'x'.repeat(10001) }), msg('b', { type: 'html' }), msg('b', { time: Timestamp.fromMillis(0) }),
+    msg('b', { readBy: ['b', 'a'] }), msg('b', { admin: true }),
+    msg('b', { type: 'image', imageUrl: 'https://evil.test/x.jpg' }), msg('b', { type: 'image', imageUrl: file('1.jpg', 'c_d') }),
+    msg('b', { type: 'file', fileUrl: "javascript:alert(1)", fileName: 'x' })
+  ];
+  for (const m of bad) await no(addDoc(collection(b, M), m));
+});
+test('the other side may only add their own read mark and reaction', async () => {
+  await no(updateDoc(doc(b, M, 'm'), { 'reactions.a': '👍' }));
+  await no(updateDoc(doc(b, M, 'm'), { readBy: ['b'] }));
+  await no(updateDoc(doc(b, M, 'm'), { deleted: true, text: '' }));
+  await no(updateDoc(doc(b, M, 'm'), { 'reactions.b': 'x'.repeat(100) }));
+  await ok(updateDoc(doc(b, M, 'm'), { 'reactions.b': '👍' }));
+  await ok(updateDoc(doc(b, M, 'm'), { 'reactions.b': deleteField() }));
+});
+test('the sender can delete but not rewrite or bring back', async () => {
+  await no(updateDoc(doc(a, M, 'm'), { text: 'rewritten' })); await no(updateDoc(doc(a, M, 'm'), { deleted: true, text: 'rewritten' }));
+  await ok(updateDoc(doc(a, M, 'm'), { deleted: true, text: '', imageUrl: '', audioUrl: '', fileUrl: '', fileName: '', replyTo: deleteField() }));
+  await no(updateDoc(doc(a, M, 'm'), { deleted: false }));
+});
+test('chat settings: only the known fields', async () => {
+  await no(updateDoc(doc(b, 'conversations/a_b'), { owner: 'b' })); await no(updateDoc(doc(b, 'conversations/a_b'), { members: ['b', 'x'] }));
+});

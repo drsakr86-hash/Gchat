@@ -1,0 +1,105 @@
+rules_version = '2';
+// Gchat: everybody sees only the chats they are a member of, and only with a confirmed e-mail.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+
+    // Profiles. The owner may write theirs before confirming the e-mail (registration does that),
+    // but the address in it must be the one they signed up with, so nobody can pose as someone else.
+    match /users/{userId} {
+      function ownEmail() {
+        return request.resource.data.email is string
+          && request.resource.data.email.lower() == request.auth.token.email.lower();
+      }
+      function validName() {
+        return request.resource.data.name is string && request.resource.data.name.size() <= 100;
+      }
+      allow get: if verified() || (signedIn() && uid() == userId);
+      // Finding one person by e-mail only; nobody can download the whole list.
+      allow list: if verified() && request.query.limit <= 1;
+      allow create: if signedIn() && uid() == userId && request.resource.data.uid == userId && ownEmail() && validName()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'createdAt', 'fcmTokens']);
+      allow update: if signedIn() && uid() == userId && request.resource.data.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'fcmTokens'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || ownEmail())
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) || validName());
+    }
+
+    match /conversations/{chatId} {
+      function members() { return get(/databases/$(database)/documents/conversations/$(chatId)).data.members; }
+      function isMember() { return verified() && uid() in members(); }
+      // The id must be the two user ids, sorted: a third person cannot take another pair's chat.
+      function idMatches(m) {
+        return m is list && m.size() == 2
+          && ((m[0] < m[1] && chatId == m[0] + '_' + m[1]) || (m[1] < m[0] && chatId == m[1] + '_' + m[0]));
+      }
+
+      // resource == null: "does this chat exist yet?" is asked before a new chat is created.
+      allow read: if verified() && (resource == null || uid() in resource.data.members);
+      allow create: if verified() && uid() in request.resource.data.members && idMatches(request.resource.data.members)
+        && request.resource.data.keys().hasOnly(['members', 'lastMsg', 'lastTime']);
+      allow update: if verified() && uid() in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['lastMsg', 'lastTime', 'unreadCount', 'pinnedMsgId', 'pinnedMsgText', 'disappearAfter']);
+
+      match /messages/{messageId} {
+        // A stored link must point into this chat's own folder in Storage.
+        function chatFile(url) {
+          return url is string
+            && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/chats%2F' + chatId + '%2F.*');
+        }
+        function validContent(d) {
+          return (d.type == 'text' && d.text is string && d.text.size() > 0 && d.text.size() <= 10000)
+            || (d.type == 'image' && chatFile(d.imageUrl))
+            || (d.type == 'audio' && chatFile(d.audioUrl))
+            || (d.type == 'file' && chatFile(d.fileUrl) && d.fileName is string && d.fileName.size() <= 300);
+        }
+        function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        // Read receipts: you may only add yourself.
+        function readByOk() {
+          return request.resource.data.get('readBy', []).hasAll(resource.data.get('readBy', []))
+            && request.resource.data.get('readBy', []).toSet()
+                 .difference(resource.data.get('readBy', []).toSet()).hasOnly([uid()]);
+        }
+        // Reactions: you may only set or remove your own.
+        function reactionsOk() {
+          return request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {}))
+                   .affectedKeys().hasOnly([uid()])
+            && (request.resource.data.get('reactions', {}).get(uid(), null) == null
+                || request.resource.data.get('reactions', {})[uid()].size() <= 16);
+        }
+        // The sender may only remove the content ("delete"), never rewrite it.
+        function deletionOk() {
+          return resource.data.senderId == uid()
+            && changed().hasOnly(['deleted', 'text', 'imageUrl', 'audioUrl', 'fileUrl', 'fileName', 'replyTo', 'readBy', 'reactions'])
+            && request.resource.data.get('deleted', false) == true
+            && (!changed().hasAny(['text']) || request.resource.data.text == '')
+            && (!changed().hasAny(['imageUrl']) || request.resource.data.imageUrl == '')
+            && (!changed().hasAny(['audioUrl']) || request.resource.data.audioUrl == '')
+            && (!changed().hasAny(['fileUrl']) || request.resource.data.fileUrl == '')
+            && (!changed().hasAny(['fileName']) || request.resource.data.fileName == '')
+            && (!changed().hasAny(['replyTo']) || !('replyTo' in request.resource.data));
+        }
+
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.senderId == uid()
+          && request.resource.data.time == request.time
+          && request.resource.data.readBy == [uid()]
+          && request.resource.data.keys().hasOnly(['text', 'senderId', 'time', 'type', 'readBy', 'replyTo',
+               'disappearAt', 'expireAt', 'imageUrl', 'audioUrl', 'duration', 'fileUrl', 'fileName', 'fileSize'])
+          && validContent(request.resource.data)
+          && (!('expireAt' in request.resource.data) || request.resource.data.expireAt is timestamp);
+        allow update: if isMember() && readByOk() && reactionsOk()
+          && (changed().hasOnly(['readBy', 'reactions']) || deletionOk());
+        allow delete: if isMember() && resource.data.senderId == uid();
+      }
+      match /typing/{userId} {
+        allow read: if isMember();
+        allow write: if isMember() && uid() == userId && request.resource.data.keys().hasOnly(['isTyping']);
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+rules_version = '2';
+// Gchat: the files of a chat belong to its two members. The chat's id is their two user ids joined by "_" (gid() in index.html).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isMember(chatId) {
+      return request.auth != null && request.auth.token.email_verified == true && request.auth.uid in chatId.split('_');
+    }
+    // The app only uploads new files and asks for their link. Nobody may list, replace or delete.
+    // Photos and voice messages.
+    match /chats/{chatId}/{name} {
+      allow get: if isMember(chatId);
+      allow create: if isMember(chatId) && resource == null // Storage calls overwriting a file "create" too
+        && ((request.resource.contentType.matches('image/.*') && !request.resource.contentType.matches('image/svg.*')
+             && request.resource.size <= 10 * 1024 * 1024)
+            || (request.resource.contentType.matches('audio/.*') && request.resource.size <= 25 * 1024 * 1024));
+    }
+    // Attachments: any type except ones a browser would run as a page.
+    match /chats/{chatId}/files/{name} {
+      allow get: if isMember(chatId);
+      allow create: if isMember(chatId) && resource == null
+        && request.resource.size <= 25 * 1024 * 1024
+        && !request.resource.contentType.matches('(text/html|application/xhtml|image/svg).*');
+    }
+  }
+}

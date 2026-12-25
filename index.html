@@ -594,7 +594,7 @@ body.light-mode .emj-panel{background:#fff}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile, sendEmailVerification, sendPasswordResetEmail, reauthenticateWithCredential, EmailAuthProvider, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, doc, setDoc, getDoc, getDocs, addDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, where, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc, getDoc, getDocs, addDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, where, arrayUnion, arrayRemove, writeBatch, increment, deleteField, limitToLast, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 
@@ -690,9 +690,13 @@ function listenForNotifications(){
     collection(db,'conversations'),
     where('members','array-contains', me.uid)
   );
-  onSnapshot(q, async snap => {
+  if(notifUnsub)notifUnsub();
+  const seen={};
+  notifUnsub=onSnapshot(q, async snap => {
     for(const change of snap.docChanges()){
-      if(change.type !== 'modified') continue;
+      const before=seen[change.doc.id]||0;
+      seen[change.doc.id]=change.doc.data().unreadCount?.[me?.uid]||0;
+      if(change.type !== 'modified' || seen[change.doc.id]<=before) continue;
       const cv = change.doc.data();
       // لو فيه رسائل غير مقروءة ليا ومش في نفس المحادثة المفتوحة
       const unread = cv.unreadCount?.[me.uid] || 0;
@@ -716,13 +720,23 @@ const COLORS=["#6c63ff","#ff6584","#fc8181","#f59e0b","#3b82f6","#ec4899","#10b9
 const gc=uid=>COLORS[uid.charCodeAt(0)%COLORS.length];
 const gl=name=>name?name.charAt(0).toUpperCase():"؟";
 const gid=(a,b)=>[a,b].sort().join("_");
+// كل نص جاي من مستخدم لازم يعدي على esc قبل ما يدخل innerHTML
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// روابط الملفات المقبولة: تخزين Firebase فقط
+const safeUrl=u=>String(u||'').startsWith('https://firebasestorage.googleapis.com/')?String(u):'';
+const cut=(t,n=200)=>{const a=Array.from(String(t||''));return a.length>n?a.slice(0,n).join('')+'…':a.join('');};
+const expired=m=>!!m.expireAt&&m.expireAt.toMillis()<=Date.now();
+const HIDDEN='⏱️ رسالة تختفي';
+// ملخص الرسالة للرد والتثبيت (نص الرسالة المختفية ما يتنسخش)
+const summary=m=>m.disappearAt?HIDDEN:m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.type==='file'?cut('📎 '+m.fileName):cut(m.text);
 
 let me=null,chatId=null,otherUser=null,msgUnsub=null,cvUnsub=null;
-let allCvs=[],pendImg=null,lastCount=0,toastT=null;
+let allCvs=[],pendImg=null,toastT=null;
 let replyTo=null,ctxMsgId=null,ctxMsgData=null;
 let mediaRecorder=null,audioChunks=[],voiceTimer=null,voiceSecs=0;
 let disappearSecs=0,pinnedMsgId=null,pinnedMsgText='';
 let typingTimeout=null,isTyping=false,typingUnsub=null;
+let chatUnsub=null,notifUnsub=null,openSeq=0,shownMsgs=[],expiryT=null;
 
 // ─── SOUND ────────────────────────────────────────────────
 let actx;
@@ -805,7 +819,7 @@ window.doForgotPassword=async()=>{
 
 window.doRegister=async()=>{
   const name=document.getElementById('r-name').value.trim();
-  const email=document.getElementById('r-email').value.trim();
+  const email=document.getElementById('r-email').value.trim().toLowerCase();
   const pass=document.getElementById('r-pass').value;
   if(!name||!email||!pass)return showErr('اكمل كل البيانات');
   if(pass.length<6)return showErr('كلمة المرور 6 حروف على الأقل');
@@ -891,8 +905,24 @@ window.doChangePwd=async()=>{
 
 window.doLogout=async()=>{await Promise.race([removePush(),new Promise(r=>setTimeout(r,4000))]);await signOut(auth);};
 
+// يصلّح ملف المستخدم لو ناقص أو البريد متسجل بحروف كبيرة (البحث بالبريد بيكون بحروف صغيرة)
+async function healProfile(user){
+  const r=doc(db,'users',user.uid),s=await getDoc(r);
+  if(!s.exists())await setDoc(r,{uid:user.uid,name:cut(user.displayName||user.email.split('@')[0],60),email:user.email,createdAt:serverTimestamp()});
+  else if(s.data().email!==user.email)await updateDoc(r,{email:user.email});
+}
+
+function stopSession(){
+  if(cvUnsub){cvUnsub();cvUnsub=null;}
+  if(notifUnsub){notifUnsub();notifUnsub=null;}
+  if(chatId)closeChat();
+  allCvs=[];window._msgs={};
+  document.getElementById('contacts').innerHTML='';
+  document.getElementById('msgs').innerHTML='';
+}
+
 onAuthStateChanged(auth,async user=>{
-  if(user){
+  if(user&&user.emailVerified){
     me=user;
     document.getElementById('auth-screen').style.display='none';
     const appEl=document.getElementById('app');
@@ -900,11 +930,13 @@ onAuthStateChanged(auth,async user=>{
     appEl.style.overflow='hidden';
     document.getElementById('my-av-l').textContent=gl(user.displayName||user.email);
     checkPerms();
+    healProfile(user).catch(e=>console.warn('profile',e));
     loadCvs();
     setupFCM();
     listenForNotifications();
     openChatFromLink();
   }else{
+    stopSession();
     me=null;
     document.getElementById('auth-screen').style.display='flex';
     document.getElementById('app').style.display='none';
@@ -935,11 +967,11 @@ function renderCvs(cvs){
     // unread = messages from other user that I haven't read
     const unread=c.unreadCount?.[me.uid]||0;
     const hasUnread=unread>0&&chatId!==c.id;
-    return`<div class="ci ${chatId===c.id?'active':''}" onclick="openChat('${c.id}','${u.uid}')">
-      <div class="ci-av" style="background:${color}22;border:2px solid ${color}44;color:${color}">${gl(u.name)}<div class="ci-dot"></div></div>
+    return`<div class="ci ${chatId===c.id?'active':''}" data-cid="${esc(c.id)}" data-uid="${esc(u.uid)}">
+      <div class="ci-av" style="background:${color}22;border:2px solid ${color}44;color:${color}">${esc(gl(u.name))}<div class="ci-dot"></div></div>
       <div class="ci-info">
-        <div class="ci-name" style="${hasUnread?'color:#fff;font-weight:900':''}">${u.name}</div>
-        <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${c.lastMsg||'ابدأ المحادثة...'}</div>
+        <div class="ci-name" style="${hasUnread?'color:#fff;font-weight:900':''}">${esc(u.name)}</div>
+        <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${esc(c.lastMsg||'ابدأ المحادثة...')}</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
         <div class="ci-time">${time}</div>
@@ -949,12 +981,45 @@ function renderCvs(cvs){
   }).join('');
 }
 
-window.filterC=q=>renderCvs(allCvs.filter(c=>c.ou.name.includes(q)||c.ou.email.includes(q)));
+window.filterC=q=>renderCvs(allCvs.filter(c=>String(c.ou.name||'').includes(q)||String(c.ou.email||'').includes(q)));
+document.getElementById('contacts').addEventListener('click',e=>{
+  const row=e.target.closest('.ci');
+  if(row)openChat(row.dataset.cid,row.dataset.uid);
+});
 
 // ─── OPEN CHAT ─────────────────────────────────────────────
+// كل حاجة تخص المحادثة السابقة (مسودة، رد، صورة، تسجيل) تتمسح عشان ما تروحش لشخص تاني
+function resetComposer(){
+  cancelVoice();pendImg=null;replyTo=null;ctxMsgId=null;ctxMsgData=null;
+  document.getElementById('img-prev-wrap').classList.remove('show');
+  document.getElementById('reply-bar').classList.remove('show');
+  document.getElementById('ctx-menu').classList.remove('show');
+  document.getElementById('react-picker').classList.remove('show');
+  const t=document.getElementById('txt');t.value='';t.style.height='';syncComposer();
+  if(isTyping&&chatId&&me){
+    isTyping=false;clearTimeout(typingTimeout);
+    setDoc(doc(db,'conversations',chatId,'typing',me.uid),{isTyping:false}).catch(()=>{});
+  }
+}
+function stopChatListeners(){
+  if(msgUnsub){msgUnsub();msgUnsub=null;}
+  if(typingUnsub){typingUnsub();typingUnsub=null;}
+  if(chatUnsub){chatUnsub();chatUnsub=null;}
+  clearTimeout(expiryT);shownMsgs=[];
+}
+
 window.openChat=async(cid,oid)=>{
-  chatId=cid;
+  const seq=++openSeq;
+  if(cid!==chatId)resetComposer();
+  stopChatListeners();
+  chatId=cid;otherUser=null;window._msgs={};
+  // ما نسيبش إعدادات المحادثة اللي قبلها لحد ما الجديدة تتحمل
+  const known=allCvs.find(c=>c.id===cid);
+  disappearSecs=known?.disappearAfter||0;pinnedMsgId=known?.pinnedMsgId||null;pinnedMsgText=known?.pinnedMsgText||'';
+  updateDisappearBtn();renderPinned();
+  document.getElementById('msgs').innerHTML='';
   const ud=await getDoc(doc(db,'users',oid));
+  if(seq!==openSeq||!ud.exists())return; // المستخدم فتح محادثة تانية في الأثناء
   otherUser=ud.data();
   const color=gc(oid);
   document.getElementById('ch-av-l').textContent=gl(otherUser.name);
@@ -965,60 +1030,69 @@ window.openChat=async(cid,oid)=>{
   document.getElementById('empty').style.display='none';
   const ac=document.getElementById('active-chat');
   ac.style.display='flex';
-
-  // load disappear setting
-  const cvData=(await getDoc(doc(db,'conversations',cid))).data();
-  disappearSecs=cvData?.disappearAfter||0;
-  updateDisappearBtn();
-
-  // ── RESET UNREAD COUNT for me ──
-  if(cvData?.unreadCount?.[me.uid]>0){
-    const clr={};clr[`unreadCount.${me.uid}`]=0;
-    updateDoc(doc(db,'conversations',cid),clr).catch(()=>{});
-  }
-
-  // load pinned
-  pinnedMsgId=cvData?.pinnedMsgId||null;
-  pinnedMsgText=cvData?.pinnedMsgText||'';
-  renderPinned();
-
   if(window.innerWidth<=640){
     document.getElementById('sidebar').classList.add('hidden');
     document.getElementById('chat-area').classList.add('show');
     if(!history.state?.chat)history.pushState({chat:true},'');
   }
 
-  // typing listener
-  const typingRef=doc(db,'conversations',cid,'typing',otherUser.uid);
-  if(typingUnsub)typingUnsub();
-  typingUnsub=onSnapshot(typingRef,snap=>{
-    const tb=document.getElementById('typing-bar');
-    if(snap.exists()&&snap.data()?.isTyping){
-      tb.textContent=`${otherUser.name} يكتب...`;
-    }else{tb.textContent='';}
+  // إعدادات المحادثة لحظياً: الاختفاء والتثبيت وعداد غير المقروء
+  chatUnsub=onSnapshot(doc(db,'conversations',cid),snap=>{
+    const cv=snap.data()||{};
+    disappearSecs=cv.disappearAfter||0;updateDisappearBtn();
+    pinnedMsgId=cv.pinnedMsgId||null;pinnedMsgText=cv.pinnedMsgText||'';renderPinned();
+    clearUnread(cid,cv);
   });
 
-  if(msgUnsub)msgUnsub();
-  lastCount=0;
-  const q=query(collection(db,'conversations',cid,'messages'),orderBy('time','asc'),limit(100));
+  // typing listener
+  typingUnsub=onSnapshot(doc(db,'conversations',cid,'typing',oid),snap=>{
+    document.getElementById('typing-bar').textContent=snap.data()?.isTyping?`${otherUser.name} يكتب...`:'';
+  });
+
+  let lastId=null;
+  const q=query(collection(db,'conversations',cid,'messages'),orderBy('time','asc'),limitToLast(100));
   msgUnsub=onSnapshot(q,snap=>{
     const msgs=snap.docs.map(d=>({id:d.id,...d.data()}));
-    if(lastCount>0&&msgs.length>lastCount){
-      const m=msgs[msgs.length-1];
-      if(m.senderId!==me.uid)toast(otherUser.name,m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.text,gc(otherUser.uid));
-    }
-    lastCount=msgs.length;
-    renderMsgs(msgs);
-    // mark read
-    msgs.filter(m=>m.senderId!==me.uid&&!m.readBy?.includes(me.uid)).forEach(m=>{
-      updateDoc(doc(db,'conversations',cid,'messages',m.id),{readBy:arrayUnion(me.uid)}).catch(()=>{});
-    });
+    const last=msgs[msgs.length-1];
+    if(lastId&&last&&last.id!==lastId&&last.senderId!==me.uid&&snap.docChanges().some(c=>c.type==='added'&&c.doc.id===last.id))
+      toast(otherUser.name,summary(last),gc(otherUser.uid));
+    lastId=last?last.id:null;
+    shownMsgs=msgs;
+    showMsgs();
+    markRead();
   });
 };
+
+function clearUnread(cid,cv){
+  if(!document.hidden&&cv.unreadCount?.[me.uid]>0)
+    updateDoc(doc(db,'conversations',cid),{[`unreadCount.${me.uid}`]:0}).catch(()=>{});
+}
+// "اتقرت" بس لو التطبيق قدامك فعلاً
+function markRead(){
+  if(document.hidden||!chatId||!me)return;
+  shownMsgs.filter(m=>m.senderId!==me.uid&&!m.readBy?.includes(me.uid)&&!expired(m)).forEach(m=>{
+    updateDoc(doc(db,'conversations',chatId,'messages',m.id),{readBy:arrayUnion(me.uid)}).catch(()=>{});
+  });
+}
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden||!chatId||!me)return;
+  markRead();showMsgs();
+  const cid=chatId,cv=(await getDoc(doc(db,'conversations',cid))).data();
+  if(cv&&cid===chatId)clearUnread(cid,cv);
+});
+
+// يعرض الرسائل ويخفي المنتهية في وقتها (الحذف الفعلي من السيرفر)
+function showMsgs(){
+  clearTimeout(expiryT);
+  renderMsgs(shownMsgs.filter(m=>!expired(m)));
+  const next=Math.min(...shownMsgs.filter(m=>m.expireAt&&!expired(m)).map(m=>m.expireAt.toMillis()));
+  if(isFinite(next))expiryT=setTimeout(showMsgs,Math.min(next-Date.now()+100,2**31-1));
+}
 
 // ─── RENDER MESSAGES ───────────────────────────────────────
 function renderMsgs(msgs){
   const wrap=document.getElementById('msgs');
+  setupCtxMsgData(msgs);
   if(!msgs.length){wrap.innerHTML='<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">ابدأ المحادثة! 👋</div>';return;}
   wrap.innerHTML=msgs.map((m,i)=>{
     if(m.deleted)return`<div class="mrow ${m.senderId===me.uid?'me':'them'}" style="animation-delay:${i*.01}s">
@@ -1027,7 +1101,8 @@ function renderMsgs(msgs){
     const isMe=m.senderId===me.uid,time=m.time?fmt(m.time.toDate()):'';
     const color=isMe?gc(me.uid):gc(otherUser?.uid||'x');
     const letter=isMe?gl(me.displayName||me.email):gl(otherUser?.name);
-    const av=`<div class="mav" style="background:${color}22;color:${color}">${letter}</div>`;
+    const av=`<div class="mav" style="background:${color}22;color:${color}">${esc(letter)}</div>`;
+    const id=esc(m.id),mb=`id="msg-${id}" data-msg="${id}" oncontextmenu="showCtx(event,this.dataset.msg)" ontouchstart="touchCtx(event,this.dataset.msg)"`;
 
     // ticks
     let tickHtml='';
@@ -1049,8 +1124,8 @@ function renderMsgs(msgs){
     // reply ref
     let replyHtml='';
     if(m.replyTo){
-      replyHtml=`<div class="reply-ref" onclick="scrollToMsg('${m.replyTo.id}')">
-        <b>${m.replyTo.senderName}</b><br>${m.replyTo.text||'📷 صورة'}
+      replyHtml=`<div class="reply-ref" data-act="goto" data-target="${esc(m.replyTo.id)}">
+        <b>${esc(m.replyTo.senderName)}</b><br>${esc(m.replyTo.text||'📷 صورة')}
       </div>`;
     }
 
@@ -1058,61 +1133,71 @@ function renderMsgs(msgs){
     let reactHtml='';
     if(m.reactions&&Object.keys(m.reactions).length){
       const counts={};
-      Object.values(m.reactions).forEach(e=>{counts[e]=(counts[e]||0)+1;});
-      reactHtml=`<div class="reactions">${Object.entries(counts).map(([e,c])=>`<span class="react-badge" onclick="toggleReact('${m.id}','${e}')">${e}<span>${c}</span></span>`).join('')}</div>`;
+      Object.values(m.reactions).filter(Boolean).forEach(e=>{counts[e]=(counts[e]||0)+1;});
+      reactHtml=`<div class="reactions">${Object.entries(counts).map(([e,c])=>`<span class="react-badge" data-act="react" data-target="${id}" data-emoji="${esc(e)}">${esc(e)}<span>${c}</span></span>`).join('')}</div>`;
     }
 
     let bubble='';
     if(m.type==='image'){
-      bubble=`<div class="mb mimg-b" id="msg-${m.id}" oncontextmenu="showCtx(event,'${m.id}')" ontouchstart="touchCtx(event,'${m.id}')">${replyHtml}<img class="mimg" src="${m.imageUrl}" onclick="openLbox('${m.imageUrl}')" loading="lazy"/>${te}</div>`;
+      bubble=`<div class="mb mimg-b" ${mb}>${replyHtml}<img class="mimg" src="${esc(safeUrl(m.imageUrl))}" data-act="zoom" loading="lazy"/>${te}</div>`;
     }else if(m.type==='file'){
       const ext=m.fileName?.split('.').pop().toLowerCase()||'';
       const icons={pdf:'📄',doc:'📝',docx:'📝',xls:'📊',xlsx:'📊',zip:'🗜️',rar:'🗜️',mp4:'🎬',mp3:'🎵',txt:'📃'};
       const ico=icons[ext]||'📎';
-      bubble=`<div class="mb" id="msg-${m.id}" oncontextmenu="showCtx(event,'${m.id}')" ontouchstart="touchCtx(event,'${m.id}')">
+      bubble=`<div class="mb" ${mb}>
         ${replyHtml}
         <div class="file-msg">
           <div class="file-icon">${ico}</div>
           <div class="file-info">
-            <div class="file-name">${m.fileName||'ملف'}</div>
+            <div class="file-name">${esc(m.fileName||'ملف')}</div>
             <div class="file-size">${fmtSize(m.fileSize||0)}</div>
-            <button class="file-dl" onclick="downloadFile('${m.fileUrl}','${m.fileName||'file'}')">⬇️ تحميل</button>
+            <button class="file-dl" data-act="download" data-target="${id}">⬇️ تحميل</button>
           </div>
         </div>${te}</div>`;
   }else if(m.type==='audio'){
-      bubble=`<div class="mb audio-bubble" id="msg-${m.id}" oncontextmenu="showCtx(event,'${m.id}')" ontouchstart="touchCtx(event,'${m.id}')">
+      bubble=`<div class="mb audio-bubble" ${mb}>
         ${replyHtml}
         <div class="audio-msg">
-          <button class="audio-play" onclick="playAudio('${m.audioUrl}',this)">▶</button>
+          <button class="audio-play" data-act="play" data-target="${id}">▶</button>
           <div style="flex:1;display:flex;flex-direction:column;gap:2px">
             <div class="audio-wave"><svg width="100%" height="28" viewBox="0 0 120 28">${genWave()}</svg></div>
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span class="audio-dur">${fmtSecs(m.duration||0)}</span>
+              <span class="audio-dur">${fmtSecs(Number(m.duration)||0)}</span>
               ${te}
             </div>
           </div>
         </div></div>`;
     }else{
-      bubble=`<div class="mb" id="msg-${m.id}" oncontextmenu="showCtx(event,'${m.id}')" ontouchstart="touchCtx(event,'${m.id}')">${replyHtml}${m.text}${te}</div>`;
+      bubble=`<div class="mb" ${mb}>${replyHtml}${esc(m.text)}${te}</div>`;
     }
 
-    return`<div class="mrow ${isMe?'me':'them'}" style="animation-delay:${i*.01}s" data-id="${m.id}">
+    return`<div class="mrow ${isMe?'me':'them'}" style="animation-delay:${i*.01}s" data-id="${id}">
       ${!isMe?av:''}
       <div style="display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};flex:1;min-width:0;position:relative;">
         <div class="hover-reacts">
-          <button class="hr-btn" onclick="quickReact('${m.id}','❤️')">❤️</button>
-          <button class="hr-btn" onclick="quickReact('${m.id}','😂')">😂</button>
-          <button class="hr-btn" onclick="quickReact('${m.id}','👍')">👍</button>
-          <button class="hr-btn" onclick="quickReact('${m.id}','🔥')">🔥</button>
-          <button class="hr-btn" onclick="quickReact('${m.id}','😮')">😮</button>
+          <button class="hr-btn" data-act="react" data-target="${id}" data-emoji="❤️">❤️</button>
+          <button class="hr-btn" data-act="react" data-target="${id}" data-emoji="😂">😂</button>
+          <button class="hr-btn" data-act="react" data-target="${id}" data-emoji="👍">👍</button>
+          <button class="hr-btn" data-act="react" data-target="${id}" data-emoji="🔥">🔥</button>
+          <button class="hr-btn" data-act="react" data-target="${id}" data-emoji="😮">😮</button>
         </div>
         ${bubble}${reactHtml}
       </div>
     </div>`;
   }).join('');
   wrap.scrollTop=wrap.scrollHeight;
-  setupCtxMsgData(msgs);
 }
+// أزرار الرسائل: البيانات بتتقري من الرسالة نفسها، مش مكتوبة جوه كود في الصفحة
+document.getElementById('msgs').addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');
+  if(!el)return;
+  const {act,target,emoji}=el.dataset,m=window._msgs?.[target];
+  if(act==='goto')scrollToMsg(target);
+  else if(act==='react')toggleReact(target,emoji);
+  else if(act==='zoom')openLbox(el.getAttribute('src'));
+  else if(act==='play'&&safeUrl(m?.audioUrl))playAudio(safeUrl(m.audioUrl),el);
+  else if(act==='download'&&safeUrl(m?.fileUrl))downloadFile(safeUrl(m.fileUrl),m.fileName||'file');
+});
 
 function setupCtxMsgData(msgs){
   window._msgs=msgs.reduce((a,m)=>{a[m.id]=m;return a;},{});
@@ -1165,7 +1250,7 @@ document.addEventListener('click',e=>{
 window.ctxReply=()=>{
   document.getElementById('ctx-menu').classList.remove('show');
   if(!ctxMsgData)return;
-  replyTo={id:ctxMsgId,text:ctxMsgData.text||'صورة',senderName:ctxMsgData.senderId===me.uid?'أنت':otherUser.name};
+  replyTo={id:ctxMsgId,text:summary(ctxMsgData),senderName:ctxMsgData.senderId===me.uid?'أنت':otherUser.name};
   document.getElementById('reply-name').textContent=replyTo.senderName;
   document.getElementById('reply-text').textContent=replyTo.text;
   document.getElementById('reply-bar').classList.add('show');
@@ -1190,21 +1275,15 @@ window.pickReact=async(emoji)=>{
 
 window.toggleReact=async(msgId,emoji)=>{
   if(!chatId)return;
-  const msgRef=doc(db,'conversations',chatId,'messages',msgId);
-  const m=window._msgs?.[msgId];
-  if(m?.reactions?.[me.uid]===emoji){
-    const upd={};upd[`reactions.${me.uid}`]=null;
-    await updateDoc(msgRef,upd);
-  }else{
-    await updateDoc(msgRef,{[`reactions.${me.uid}`]:emoji});
-  }
+  const mine=window._msgs?.[msgId]?.reactions?.[me.uid];
+  await updateDoc(doc(db,'conversations',chatId,'messages',msgId),{[`reactions.${me.uid}`]:mine===emoji?deleteField():emoji});
 };
 
 window.ctxPin=async()=>{
   document.getElementById('ctx-menu').classList.remove('show');
   if(!ctxMsgData||!chatId)return;
   pinnedMsgId=ctxMsgId;
-  pinnedMsgText=ctxMsgData.text||'📷 صورة';
+  pinnedMsgText=summary(ctxMsgData);
   await updateDoc(doc(db,'conversations',chatId),{pinnedMsgId,pinnedMsgText});
   renderPinned();
 };
@@ -1213,7 +1292,14 @@ window.ctxDelete=async()=>{
   document.getElementById('ctx-menu').classList.remove('show');
   if(!ctxMsgId||!chatId)return;
   if(ctxMsgData?.senderId!==me.uid){showNotif('يمكنك حذف رسائلك فقط','error');return;}
-  await updateDoc(doc(db,'conversations',chatId,'messages',ctxMsgId),{deleted:true,text:'',imageUrl:'',audioUrl:''});
+  const cid=chatId,id=ctxMsgId,batch=writeBatch(db);
+  batch.update(doc(db,'conversations',cid,'messages',id),{deleted:true,text:'',imageUrl:'',audioUrl:'',fileUrl:'',fileName:'',replyTo:deleteField()});
+  // النص ما يفضلش ظاهر في قائمة المحادثات ولا في التثبيت
+  const cv={};
+  if(shownMsgs[shownMsgs.length-1]?.id===id)cv.lastMsg='🚫 تم حذف رسالة';
+  if(pinnedMsgId===id){cv.pinnedMsgId=null;cv.pinnedMsgText='';}
+  if(Object.keys(cv).length)batch.update(doc(db,'conversations',cid),cv);
+  await batch.commit().catch(()=>showNotif('تعذر الحذف','error'));
 };
 
 // ─── PIN ───────────────────────────────────────────────────
@@ -1231,7 +1317,7 @@ window.scrollToPin=()=>{
 };
 
 window.scrollToMsg=(id)=>{
-  const el=document.getElementById('msg-'+id)||document.querySelector(`[data-id="${id}"] .mb`);
+  const el=document.getElementById('msg-'+id)||document.querySelector(`[data-id="${CSS.escape(String(id))}"] .mb`);
   if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.transition='.3s';el.style.outline='2px solid var(--accent)';setTimeout(()=>el.style.outline='',1500);}
 };
 
@@ -1287,36 +1373,53 @@ function updateDisappearBtn(){
 }
 
 // ─── SEND ──────────────────────────────────────────────────
+// يثبّت المحادثة ووقت الاختفاء والرد لحظة الإرسال: لو المستخدم فتح محادثة تانية والرفع شغال، الرسالة تروح مكانها الصح
+function target(){
+  return {cid:chatId,oid:otherUser.uid,secs:disappearSecs,reply:replyTo};
+}
+// الرسالة وعداد غير المقروء بيتكتبوا مرة واحدة (batch + increment) لكل الأنواع
+async function postMessage(to,fields,preview){
+  const msg={...fields,senderId:me.uid,time:serverTimestamp(),readBy:[me.uid]};
+  if(to.reply)msg.replyTo=to.reply;
+  if(to.secs>0){
+    msg.disappearAt=msg.expireAt=Timestamp.fromMillis(Date.now()+to.secs*1000);
+    preview=HIDDEN;
+  }
+  const batch=writeBatch(db),cv=doc(db,'conversations',to.cid);
+  batch.set(doc(collection(cv,'messages')),msg);
+  batch.update(cv,{lastMsg:preview,lastTime:serverTimestamp(),[`unreadCount.${to.oid}`]:increment(1)});
+  await batch.commit();
+}
+
 window.send=async()=>{
   if(pendImg){sendImg();return;}
   const inp=document.getElementById('txt'),text=inp.value.trim();
-  if(!text||!chatId)return;
+  if(!text||!chatId||!otherUser)return;
+  if(text.length>10000){showNotif('الرسالة أطول من 10000 حرف','error');return;}
+  const to=target();
   inp.value='';resize(inp);syncComposer();snd('send');
   // clear typing
   isTyping=false;clearTimeout(typingTimeout);
-  setDoc(doc(db,'conversations',chatId,'typing',me.uid),{isTyping:false}).catch(()=>{});
-
-  const msgData={text,senderId:me.uid,time:serverTimestamp(),type:'text',readBy:[me.uid]};
-  if(replyTo)msgData.replyTo=replyTo;
-  if(disappearSecs>0){
-    const d=new Date();d.setSeconds(d.getSeconds()+disappearSecs);
-    msgData.disappearAt=d;
-    scheduleDisappear(msgData,disappearSecs);
-  }
+  setDoc(doc(db,'conversations',to.cid,'typing',me.uid),{isTyping:false}).catch(()=>{});
   cancelReply();
-  await addDoc(collection(db,'conversations',chatId,'messages'),msgData);
-  // increment unread for the OTHER user
-  const cvSnap=await getDoc(doc(db,'conversations',chatId));
-  const currentUnread=cvSnap.data()?.unreadCount?.[otherUser.uid]||0;
-  const incr={};incr[`unreadCount.${otherUser.uid}`]=currentUnread+1;
-  await updateDoc(doc(db,'conversations',chatId),{lastMsg:text,lastTime:serverTimestamp(),...incr});
+  try{await postMessage(to,{type:'text',text},cut(text));}
+  catch(e){
+    console.warn('send',e);showNotif('تعذر إرسال الرسالة','error');
+    if(chatId===to.cid&&!inp.value){inp.value=text;syncComposer();}
+  }
 };
 
-function scheduleDisappear(msgData,secs){
-  // client-side best-effort deletion
-  setTimeout(async()=>{
-    // find msg by time - approximate
-  },secs*1000);
+function upload(path,blob,failText,done){
+  const bar=document.getElementById('upbar');
+  const task=uploadBytesResumable(ref(storage,path),blob,{contentType:blob.type||'application/octet-stream'});
+  const fail=e=>{console.warn('upload',e);showNotif(failText,'error');bar.style.width='0%';};
+  task.on('state_changed',
+    s=>{bar.style.width=(s.bytesTransferred/s.totalBytes*100)+'%';},
+    fail,
+    async()=>{
+      try{await done(await getDownloadURL(task.snapshot.ref));bar.style.width='0%';}
+      catch(e){fail(e);}
+    });
 }
 
 window.handleKey=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
@@ -1342,27 +1445,14 @@ window.handleImg=inp=>{
 window.cancelImg=()=>{pendImg=null;document.getElementById('img-prev-wrap').classList.remove('show');syncComposer();};
 
 function sendImg(){
-  if(!pendImg||!chatId)return;
-  const file=pendImg;pendImg=null;syncComposer();
+  if(!pendImg||!chatId||!otherUser)return;
+  const file=pendImg,to=target();
+  if(file.size>10*1024*1024){showNotif('الصورة أكبر من 10MB','error');return;}
+  pendImg=null;syncComposer();
   document.getElementById('img-prev-wrap').classList.remove('show');
-  snd('send');
-  const bar=document.getElementById('upbar');
-  const sr=ref(storage,`chats/${chatId}/${Date.now()}_${file.name}`);
-  const task=uploadBytesResumable(sr,file);
-  task.on('state_changed',
-    s=>{bar.style.width=(s.bytesTransferred/s.totalBytes*100)+'%';},
-    err=>{showNotif('فشل الرفع','error');bar.style.width='0%';},
-    async()=>{
-      const url=await getDownloadURL(task.snapshot.ref);
-      bar.style.width='0%';
-      const msgData={imageUrl:url,senderId:me.uid,time:serverTimestamp(),type:'image',readBy:[me.uid]};
-      if(replyTo)msgData.replyTo=replyTo;
-      if(disappearSecs>0){const d=new Date();d.setSeconds(d.getSeconds()+disappearSecs);msgData.disappearAt=d;}
-      cancelReply();
-      await addDoc(collection(db,'conversations',chatId,'messages'),msgData);
-      await updateDoc(doc(db,'conversations',chatId),{lastMsg:'📷 صورة',lastTime:serverTimestamp()});
-    }
-  );
+  cancelReply();snd('send');
+  upload(`chats/${to.cid}/${Date.now()}_${file.name}`,file,'فشل رفع الصورة',
+    url=>postMessage(to,{type:'image',imageUrl:url},'📷 صورة'));
 }
 
 // ─── VOICE MESSAGES ────────────────────────────────────────
@@ -1383,16 +1473,23 @@ function showMicPerm(msg){
   setTimeout(()=>banner.classList.remove('show'),6000);
 }
 
+let voiceHeld=false;
 window.startVoice=async()=>{
-  if(!chatId)return;
+  if(!chatId||!otherUser)return;
+  voiceHeld=true;
+  const cid=chatId;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    // الزرار اتساب أو المحادثة اتغيرت وإحنا مستنيين الإذن: ما نسجلش
+    if(!voiceHeld||chatId!==cid){stream.getTracks().forEach(t=>t.stop());return;}
     audioChunks=[];voiceSecs=0;
     mediaRecorder=new MediaRecorder(stream);
     mediaRecorder.ondataavailable=e=>audioChunks.push(e.data);
     mediaRecorder.start();
     document.getElementById('voice-rec').classList.add('show');
     document.getElementById('txt').style.display='none';
+    document.getElementById('voice-timer').textContent='0:00';
+    clearInterval(voiceTimer);
     voiceTimer=setInterval(()=>{voiceSecs++;document.getElementById('voice-timer').textContent=fmtSecs(voiceSecs);},1000);
   }catch(e){
     if(e.name==='NotAllowedError'){
@@ -1403,38 +1500,31 @@ window.startVoice=async()=>{
   }
 };
 
-window.stopVoice=async()=>{
-  if(!mediaRecorder||mediaRecorder.state==='inactive')return;
+function endRecording(){
   mediaRecorder.stop();
   mediaRecorder.stream.getTracks().forEach(t=>t.stop());
   clearInterval(voiceTimer);
   document.getElementById('voice-rec').classList.remove('show');
   document.getElementById('txt').style.display='';
+}
 
-  if(voiceSecs<1){return;}// too short
-  const duration=voiceSecs;
-  mediaRecorder.onstop=async()=>{
-    const blob=new Blob(audioChunks,{type:'audio/webm'});
-    const sr=ref(storage,`chats/${chatId}/voice_${Date.now()}.webm`);
-    const task=uploadBytesResumable(sr,blob);
-    const bar=document.getElementById('upbar');
-    task.on('state_changed',s=>{bar.style.width=(s.bytesTransferred/s.totalBytes*100)+'%';},
-      err=>{showNotif('فشل رفع الصوت','error');bar.style.width='0%';},
-      async()=>{
-        const url=await getDownloadURL(task.snapshot.ref);
-        bar.style.width='0%';snd('send');
-        await addDoc(collection(db,'conversations',chatId,'messages'),{audioUrl:url,senderId:me.uid,time:serverTimestamp(),type:'audio',duration,readBy:[me.uid]});
-        await updateDoc(doc(db,'conversations',chatId),{lastMsg:'🎤 رسالة صوتية',lastTime:serverTimestamp()});
-      }
-    );
+window.stopVoice=()=>{
+  voiceHeld=false;
+  if(!mediaRecorder||mediaRecorder.state==='inactive')return;
+  const rec=mediaRecorder,chunks=audioChunks,duration=voiceSecs,to=target();
+  if(duration>=1)rec.onstop=()=>{
+    const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
+    const ext=blob.type.includes('mp4')?'m4a':blob.type.includes('ogg')?'ogg':'webm';
+    cancelReply();
+    upload(`chats/${to.cid}/voice_${Date.now()}.${ext}`,blob,'فشل رفع الصوت',
+      url=>{snd('send');return postMessage(to,{type:'audio',audioUrl:url,duration},'🎤 رسالة صوتية');});
   };
+  endRecording();
 };
 
 window.cancelVoice=()=>{
-  if(mediaRecorder&&mediaRecorder.state!=='inactive'){mediaRecorder.stop();mediaRecorder.stream.getTracks().forEach(t=>t.stop());}
-  clearInterval(voiceTimer);audioChunks=[];
-  document.getElementById('voice-rec').classList.remove('show');
-  document.getElementById('txt').style.display='';
+  voiceHeld=false;
+  if(mediaRecorder&&mediaRecorder.state!=='inactive'){mediaRecorder.onstop=null;endRecording();}
 };
 
 // ─── LIGHTBOX ──────────────────────────────────────────────
@@ -1450,10 +1540,11 @@ window.startChat=async()=>{
   const err=document.getElementById('m-err');err.style.display='none';
   if(!email){err.textContent='أدخل البريد';err.style.display='block';return;}
   if(email===me.email.toLowerCase()){err.textContent='مش ممكن تكلم نفسك 😄';err.style.display='block';return;}
-  const snap=await getDocs(query(collection(db,'users'),where('email','==',email)));
+  const snap=await getDocs(query(collection(db,'users'),where('email','==',email),limit(1)));
   if(snap.empty){err.textContent='مش لاقي المستخدم ده';err.style.display='block';return;}
   const other=snap.docs[0].data(),cid=gid(me.uid,other.uid);
   const cd=await getDoc(doc(db,'conversations',cid));
+  if(cd.exists()&&!cd.data().members?.includes(other.uid)){err.textContent='المحادثة دي فيها مشكلة، ما تبعتش فيها';err.style.display='block';return;}
   if(!cd.exists())await setDoc(doc(db,'conversations',cid),{members:[me.uid,other.uid],lastMsg:'',lastTime:serverTimestamp()});
   closeNew();openChat(cid,other.uid);
 };
@@ -1470,8 +1561,10 @@ window.goBack=()=>{
 };
 window.addEventListener('popstate',()=>closeChat());
 function closeChat(){
-  if(msgUnsub){msgUnsub();msgUnsub=null;}
-  if(typingUnsub){typingUnsub();typingUnsub=null;}
+  openSeq++;
+  resetComposer();
+  stopChatListeners();
+  otherUser=null;
   document.getElementById('sidebar').classList.remove('hidden');
   document.getElementById('chat-area').classList.remove('show');
   document.getElementById('active-chat').style.display='none';
@@ -1560,27 +1653,12 @@ window.handleFile=inp=>{
 };
 
 function sendFileToChat(file){
-  if(!chatId)return;
-  snd('send');
-  const bar=document.getElementById('upbar');
-  const sr=ref(storage,'chats/'+chatId+'/files/'+Date.now()+'_'+file.name);
-  const task=uploadBytesResumable(sr,file);
-  task.on('state_changed',
-    s=>{bar.style.width=(s.bytesTransferred/s.totalBytes*100)+'%';},
-    err=>{showNotif('فشل رفع الملف','error');bar.style.width='0%';},
-    async()=>{
-      const url=await getDownloadURL(task.snapshot.ref);
-      bar.style.width='0%';
-      const msgData={
-        fileUrl:url,fileName:file.name,fileSize:file.size,
-        senderId:me.uid,time:serverTimestamp(),type:'file',readBy:[me.uid]
-      };
-      if(replyTo)msgData.replyTo=replyTo;
-      cancelReply();
-      await addDoc(collection(db,'conversations',chatId,'messages'),msgData);
-      await updateDoc(doc(db,'conversations',chatId),{lastMsg:'📎 '+file.name,lastTime:serverTimestamp()});
-    }
-  );
+  if(!chatId||!otherUser)return;
+  if(/^(text\/html|application\/xhtml|image\/svg)/.test(file.type)){showNotif('نوع الملف ده غير مسموح','error');return;}
+  const to=target(),name=cut(file.name,250);
+  cancelReply();snd('send');
+  upload(`chats/${to.cid}/files/${Date.now()}_${file.name}`,file,'فشل رفع الملف',
+    url=>postMessage(to,{type:'file',fileUrl:url,fileName:name,fileSize:file.size},cut('📎 '+name)));
 }
 
 // ─── FILE DOWNLOAD ─────────────────────────────────────────

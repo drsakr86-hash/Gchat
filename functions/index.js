@@ -1,10 +1,13 @@
 // Runs on Google's servers for every new Gchat message and notifies the other side, even when their app is closed.
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
 import { recipients, buildPush, deadTokens } from './notify.js';
+import { messageFiles } from './cleanup.js';
 
 initializeApp();
 const db = getFirestore();
@@ -29,5 +32,29 @@ export const notifyNewMessage = onDocumentCreated(
       if (dead.length) await user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) });
       logger.info('notified', { sent: res.successCount, failed: res.failureCount, removed: dead.length }); // no names or text
     }));
+  }
+);
+
+// Disappearing messages: deleted here, on the server, even if nobody opens the app.
+// Only messages carrying `expireAt` are touched, so older history is never removed by surprise.
+export const purgeExpiredMessages = onSchedule(
+  { schedule: 'every 1 minutes', maxInstances: 1, memory: '256MiB', timeoutSeconds: 60 },
+  async () => {
+    const due = await db.collectionGroup('messages').where('expireAt', '<=', Timestamp.now()).limit(200).get();
+    const bucket = getStorage().bucket();
+    let removed = 0;
+    for (const snap of due.docs) {
+      const chat = snap.ref.parent.parent;
+      try {
+        // Files first: if this fails the message stays and is retried on the next run.
+        await Promise.all(messageFiles(snap.data(), chat.id).map(p => bucket.file(p).delete({ ignoreNotFound: true })));
+        await snap.ref.delete();
+        if ((await chat.get()).get('pinnedMsgId') === snap.id) await chat.update({ pinnedMsgId: null, pinnedMsgText: '' });
+        removed++;
+      } catch (e) {
+        logger.error('purge failed', { code: e.code }); // no ids or text
+      }
+    }
+    if (removed) logger.info('purged', { removed });
   }
 );

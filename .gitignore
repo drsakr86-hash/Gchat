@@ -4,3 +4,5 @@ node_modules/
 .env*
 *service-account*.json
 *firebase-adminsdk*.json
+rules-test/firestore.rules
+rules-test/storage.rules
