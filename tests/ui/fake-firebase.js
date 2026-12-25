@@ -1,6 +1,7 @@
 // A tiny in-memory stand-in for the Firebase web SDK, served in place of gstatic.com by test_ui.py.
 // It tests what index.html does with data; the security rules are tested separately in rules-test/.
-const S = window.__fake ??= { docs: new Map(), subs: new Set(), auth: null, authCb: null, log: [], uploads: [], n: 0, hold: false, held: [] };
+const S = window.__fake ??= { docs: new Map(), subs: new Set(), auth: JSON.parse(sessionStorage.getItem('fakeUser') || 'null'),   // like Firebase, a session survives a reload
+ authCb: null, log: [], uploads: [], n: 0, hold: false, held: [] };
 class Ts { constructor(ms) { this.ms = ms; this.seconds = Math.floor(ms / 1000); } toDate() { return new Date(this.ms); } toMillis() { return this.ms; }
   static fromMillis(ms) { return new Ts(ms); } }
 export { Ts as Timestamp };
@@ -55,8 +56,16 @@ export const ref = (s, path) => ({ path });
 export const uploadBytesResumable = (r, blob, meta) => { const task = { snapshot: { ref: r }, on: (e, progress, fail, done) => { S.uploads.push({ path: r.path, meta }); S.hold ? S.held.push(done) : queueMicrotask(done); } }; return task; };
 export const getDownloadURL = async r => `https://firebasestorage.googleapis.com/v0/b/x/o/${encodeURIComponent(r.path)}?alt=media`;
 export const onAuthStateChanged = (a, cb) => { S.authCb = cb; queueMicrotask(() => cb(S.auth)); };
-export const signOut = async () => { S.auth = null; S.authCb(null); };
+export const signOut = async () => { sessionStorage.removeItem('fakeUser'); S.auth = null; S.authCb(null); };
 export const signInWithEmailAndPassword = async () => ({ user: S.auth }), createUserWithEmailAndPassword = async () => ({ user: {} });
 export const updateProfile = async () => {}, sendEmailVerification = async () => {}, sendPasswordResetEmail = async () => {}, reauthenticateWithCredential = async () => {}, updatePassword = async () => {};
 export const EmailAuthProvider = { credential: () => ({}) };
 export const getMessaging = () => ({}), getToken = async () => '', deleteToken = async () => {}, isSupported = async () => false;
+
+// Callable functions: handed to the test's server (test_push.py), if there is one.
+export const getFunctions = () => ({});
+export const httpsCallable = (f, name) => async data => {
+  const r = await window.__server(name, data, S.auth && S.auth.uid);
+  if (r.error) throw Object.assign(new Error(r.error), { code: r.error });
+  return { data: r.result };
+};
