@@ -115,6 +115,14 @@ def main():
         check('the about line is saved', doc('users/me')['about'] == 'طبيب عيون')
         check('no script errors (Arabic)', not errors) or print(errors)
 
+        page, errors, calls = start('ar')
+        PHOTO = 'https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2F'
+        page.evaluate(SEED.replace("name:'Me', email:'me@t'}", f"name:'Me', email:'me@t', photo:'{PHOTO}me'}}")); wait_ = page.wait_for_timeout; wait_(400)
+        check('my photo shows in the top circle', page.locator('#my-av img').count() == 1)
+        page.evaluate("p => window.__fake.docs.set('users/bob', {uid:'bob', name:'Bob', email:'bob@t', photo:p})", PHOTO + 'bob')
+        page.click('.ci[data-uid="bob"]'); wait_(400)
+        check("opening a chat refreshes the other person's photo in the list", page.locator('.ci[data-uid="bob"] .ci-av img').count() == 1)
+
         page, errors, calls = start('en')
         check('sign-in screen is English and left to right', page.get_attribute('html', 'dir') == 'ltr' and 'Password' in page.inner_text('#auth-screen'))
         shot(page, 'en-signin')
