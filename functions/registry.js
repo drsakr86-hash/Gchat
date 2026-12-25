@@ -132,12 +132,14 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
 
   // No sign-in needed (an offline sign-out is delivered later): the device signature is the proof.
   async function release(data) {
-    const r = parse(data, ['deviceId', 'uid', 'nonce', 'signature']);
+    const r = parse(data, ['deviceId', 'publicKey', 'uid', 'nonce', 'signature']);
+    // The device id is the hash of the key, so junk is refused here without a single database read.
+    if (!keyMatchesDevice(r.publicKey, r.deviceId)) throw new BadRequest('deviceId');
+    if (!signatureValid(r.publicKey, releasePayload({ project, ...r }), r.signature)) throw new BadRequest('signature');
     return db.runTransaction(async tx => {
       const devSnap = await tx.get(deviceRef(r.deviceId));
       if (!devSnap.exists) return { status: 'ignored' };   // never creates anything
       const dev = devSnap.data();
-      if (!signatureValid(dev.publicKey, releasePayload({ project, ...r }), r.signature)) throw new BadRequest('signature');
       if (dev.uid !== r.uid) return { status: 'stale', nonce: dev.nonce };   // someone else is signed in there now
       if (dev.nonce !== r.nonce) return { status: 'conflict', nonce: dev.nonce };
       const userSnap = await tx.get(userRef(dev.uid));

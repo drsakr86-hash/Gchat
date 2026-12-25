@@ -618,7 +618,7 @@ const functions=getFunctions(fbApp);
 // الإشعار والتطبيق مقفول بيبعته السيرفر (functions/index.js) وبيعرضه firebase-messaging-sw.js.
 // كل جهاز له مفتاح توقيع خاص بيه (مش بيخرج من المتصفح)، والسيرفر هو اللي بيربط توكن الإشعارات بالحساب.
 // لو المتصفح ما يدعمش WebCrypto أو IndexedDB بنفضل على الطريقة القديمة (users/{uid}.fcmTokens).
-let pushToken=null,rotatedThisRun=false,pushChain=Promise.resolve();
+let pushToken=null,registeredToken=null,rotatedThisRun=false,pushChain=Promise.resolve();
 // عملية واحدة في المرة (وكمان بين التبويبات)
 function pushSerial(fn){
   const run=()=>navigator.locks?navigator.locks.request('gchat-push',fn):fn();
@@ -643,13 +643,15 @@ const utf8=t=>new TextEncoder().encode(t);
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const sha=async d=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',d))].map(x=>x.toString(16).padStart(2,'0')).join('');
 
+// null = this browser cannot hold a device key. Other failures throw, so that a passing error
+// never sends a device back to writing the old public list.
 async function deviceKey(create){
   if(!window.crypto?.subtle||!window.indexedDB)return null;
   try{
     let keys=await kvGet('key');
     if(!keys&&create){
       const fresh=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-      try{await kv('readwrite',o=>o.add(fresh,'key'));}catch(e){/* تبويب تاني سبق */}
+      try{await kv('readwrite',o=>o.add(fresh,'key'));}catch(e){if(e.name!=='ConstraintError')throw e;/* تبويب تاني سبق */}
       keys=await kvGet('key');
     }
     if(!keys)return null;
@@ -657,7 +659,11 @@ async function deviceKey(create){
     // الترتيب هنا لازم يطابق functions/device-auth.js
     const sign=async fields=>b64u(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,utf8(JSON.stringify(fields))));
     return {publicKey:b64u(raw),deviceId:await sha(raw),sign};
-  }catch(e){console.warn('device key',e.name);return null;}
+  }catch(e){
+    if(e?.name==='NotSupportedError'||e?.name==='DataCloneError')return null;
+    pushDb=undefined;   // نحاول نفتح التخزين من جديد المرة الجاية
+    throw e;
+  }
 }
 
 async function callServer(name,data){
@@ -677,17 +683,19 @@ async function releaseLinks(keep){
   if(!others.length)return;
   const dev=await deviceKey(false);
   if(!dev)return;
+  let failed;
   for(const uid of others){
-    for(let i=0;i<3;i++){
+    try{for(let i=0;i<3;i++){
       const nonce=st.nonce||'';
       const signature=await dev.sign(['gchat:device:release:v1',FC.projectId,dev.deviceId,nonce,uid]);
-      const res=await callServer('releaseDevice',{deviceId:dev.deviceId,uid,nonce,signature});
+      const res=await callServer('releaseDevice',{deviceId:dev.deviceId,publicKey:dev.publicKey,uid,nonce,signature});
       st={...st,nonce:res.nonce??st.nonce};
       if(res.status!=='conflict')st.links=st.links.filter(u=>u!==uid);
       await kvSet('state',st);
       if(res.status!=='conflict')break;
-    }
+    }}catch(e){failed=e;}   // حساب فشل ما يوقفش الباقيين
   }
+  if(failed)throw failed;
 }
 
 async function registerDevice(user,token){
@@ -783,6 +791,7 @@ function registerPush(){
         token=await rotateToken(token);
         if(token){pushToken=token;status=await registerDevice(user,token);}
       }
+      if(status==='ok')registeredToken=token;
       if(status==='legacy'){await updateDoc(doc(db,'users',user.uid),{fcmTokens:arrayUnion(token)});status='ok';}
       if(me?.uid!==user.uid)return;
       if(status==='ok'||status==='rate')notifBtn('');
@@ -797,19 +806,19 @@ function registerPush(){
 
 // قبل الخروج: الجهاز ده ما يستقبلش رسايل الحساب ده تاني
 async function removePush(){
-  const uid=me?.uid,token=pushToken;pushToken=null;
+  const uid=me?.uid;
   await forgetScreen();
   return pushSerial(async()=>{
-    const st=await kvGet('state').catch(()=>null);
-    try{
-      if(st?.links?.length)await releaseLinks(null);
-      // جهاز على الطريقة القديمة: نشيل توكنه زي الأول
-      else if(token&&uid)await updateDoc(doc(db,'users',uid),{fcmTokens:arrayRemove(token)});
-    }catch(e){console.warn('push off',e.code||e.name);}
+    // يتقرا هنا عشان لو التسجيل كان لسه شغال وقت الضغط على خروج
+    const token=pushToken,registered=token&&token===registeredToken;pushToken=registeredToken=null;
+    // توكن مش متسجل بالطريقة الجديدة: نشيله من القائمة القديمة زي الأول (من غير انتظار عشان ما يعطلش الخروج)
+    if(token&&uid&&!registered)updateDoc(doc(db,'users',uid),{fcmTokens:arrayRemove(token)}).catch(e=>console.warn('push off',e.code||e.name));
+    try{await releaseLinks(null);}catch(e){console.warn('push off',e.code||e.name);}
     if(token)await dropToken();
   });
 }
-window.addEventListener('online',()=>{if(!me)pushSerial(()=>releaseLinks(null));});
+// رجوع النت: نكمل أي فك ربط معلق، ولو فيه حساب مفتوح نسجله من جديد
+window.addEventListener('online',()=>{pushSerial(()=>releaseLinks(me?.uid||null));if(me)setupFCM();});
 
 // الضغط على الإشعار يفتح المحادثة نفسها
 navigator.serviceWorker?.addEventListener('message',e=>{

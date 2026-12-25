@@ -66,3 +66,14 @@ test('nobody to send to: nothing is sent', async () => {
   await deliver(f.args);
   assert.equal(f.sent.length, 0);
 });
+
+test('a failing send or clean-up does not stop the other group, and records only the error code', async () => {
+  const f = fakes([rec('web1', 'web'), rec('and1', 'android')], ['and1']);
+  const send = f.args.send;
+  f.args.send = async m => { if (m.tokens[0] === 'web1') throw Object.assign(new Error('web1 leaked in message'), { code: 'messaging/internal-error' }); return send(m); };
+  f.args.registry.removeDead = async () => { throw Object.assign(new Error('x'), { code: 14 }); };
+  const totals = await deliver(f.args);
+  assert.deepEqual(totals.errors, ['messaging/internal-error', '14']);
+  assert.equal(f.sent.length, 1);
+  assert.ok(!JSON.stringify(totals).includes('web1'));
+});

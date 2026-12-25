@@ -12,6 +12,7 @@ import { recipients, deliver } from './notify.js';
 import { messageFiles } from './cleanup.js';
 import { createRegistry } from './registry.js';
 import { BadRequest } from './device-auth.js';
+import { createLimiter } from './limiter.js';
 
 initializeApp();
 const db = getFirestore();
@@ -19,7 +20,12 @@ const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT |
 const registry = createRegistry({ db, project });
 
 // App Check is deliberately not enforced yet (decided after the migration).
-const CALL = { maxInstances: 3, memory: '256MiB', timeoutSeconds: 30, enforceAppCheck: false };
+// Cost guard: two small instances (a fraction of a CPU, one request at a time each).
+const CALL = { maxInstances: 2, memory: '256MiB', cpu: 'gcf_gen1', timeoutSeconds: 30, enforceAppCheck: false };
+// Per instance and per minute. The address can be forged by a caller, so `total` is the real bound.
+const registerLimit = createLimiter({ perKey: 10, total: 60 });
+const releaseLimit = createLimiter({ perKey: 10, total: 30 });
+const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
   try {
@@ -35,11 +41,15 @@ async function deviceCall(op, work) {
 
 export const registerDevice = onCall(CALL, req => {
   if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!registerLimit(req.auth.uid)) throw busy();
   return deviceCall('register', () => registry.register(req.auth.uid, req.auth.token.auth_time, req.data));
 });
 
 // No sign-in required: a sign-out made offline arrives later, signed with the device key.
-export const releaseDevice = onCall(CALL, req => deviceCall('release', () => registry.release(req.data)));
+export const releaseDevice = onCall(CALL, req => {
+  if (!releaseLimit(req.rawRequest?.ip || 'unknown')) throw busy();
+  return deviceCall('release', () => registry.release(req.data));
+});
 
 // Devices signed in before a password change (or of a disabled account) stop receiving.
 // null = could not be read: the private device records are then skipped rather than trusted.
@@ -71,7 +81,7 @@ export const notifyNewMessage = onDocumentCreated(
         send: message => getMessaging().sendEachForMulticast(message),
         removeLegacy: dead => user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) })
       });
-      if (totals.sent || totals.failed) logger.info('notified', totals); // counts only, no names or text
+      if (totals.sent || totals.failed || totals.errors.length) logger.info('notified', totals); // counts and error codes only
     }));
   }
 );

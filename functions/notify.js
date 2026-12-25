@@ -36,19 +36,22 @@ export const deadTokens = (tokens, responses) =>
 // Sends one message to one user and cleans up tokens that Firebase reports as gone.
 export async function deliver({ registry, send, removeLegacy, session, uid, legacy, senderName, msg, chatId }) {
   const targets = await registry.targets(uid, legacy, session);
-  const totals = { sent: 0, failed: 0, removed: 0 };
+  const totals = { sent: 0, failed: 0, removed: 0, errors: [] };
+  const attempt = async work => { try { await work(); } catch (e) { totals.errors.push(String(e.code || 'unknown')); } };
   for (const generic of [false, true]) {
     const group = targets.filter(t => (t.platform === 'android') === generic);
     if (!group.length) continue;
     const tokens = group.map(t => t.token);
-    const res = await send(buildPush({ tokens, senderName, msg, chatId, recipientUid: uid, generic }));
-    totals.sent += res.successCount;
-    totals.failed += res.failureCount;
-    const dead = deadTokens(tokens, res.responses);
-    for (const t of group) if (t.deviceId && dead.includes(t.token)) await registry.removeDead(uid, t.deviceId, t.tokenHash);
-    const old = dead.filter(t => (legacy || []).includes(t));
-    if (old.length) await removeLegacy(old);
-    totals.removed += dead.length;
+    await attempt(async () => {
+      const res = await send(buildPush({ tokens, senderName, msg, chatId, recipientUid: uid, generic }));
+      totals.sent += res.successCount;
+      totals.failed += res.failureCount;
+      const dead = deadTokens(tokens, res.responses);
+      for (const t of group) if (t.deviceId && dead.includes(t.token)) await attempt(() => registry.removeDead(uid, t.deviceId, t.tokenHash));
+      const old = dead.filter(t => (legacy || []).includes(t));
+      if (old.length) await attempt(() => removeLegacy(old));
+      totals.removed += dead.length;
+    });
   }
   return totals;
 }

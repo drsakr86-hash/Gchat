@@ -122,6 +122,23 @@ with sync_playwright() as p:
     old.evaluate('window.doLogout()'); idle(old)
     check('and its sign-out removes only its own token, as before', legacy_writes(old) == ['union', 'remove'])
 
+    other.evaluate('window.doLogout()'); idle(other)
+    check('a token that never got registered is still removed from the old list at sign-out', legacy_writes(other) == ['remove'])
+
+    broken = open_page(b, BRIDGE + "indexedDB.open = () => { throw new Error('temporary'); };")
+    sign_in(broken, 'fred'); idle(broken)
+    check('a passing storage error never falls back to the old public list', legacy_writes(broken) == [])
+
+    net = open_page(b, BRIDGE + "localStorage.tok = localStorage.tok || 'tok-100';")   # a token no other phone here used
+    sign_in(net, 'gina'); idle(net)
+    net.evaluate("sessionStorage.removeItem('fakeUser')"); mode['offline'] = True
+    load(net); idle(net, 200)
+    sign_in(net, 'hana'); idle(net, 5500)
+    check('offline account switch: not yet moved', sends('hana') == [] and len(sends('gina')) == 1)
+    mode['offline'] = False
+    net.evaluate("window.dispatchEvent(new Event('online'))"); idle(net, 7000)   # the offline retries finish first
+    check('back online while signed in: the old account is released and the new one registered', sends('gina') == [] and len(sends('hana')) == 1)
+
     b.close()
 server.kill()
 print(f'{sum(results)}/{len(results)} passed')

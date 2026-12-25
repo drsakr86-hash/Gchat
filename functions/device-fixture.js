@@ -15,7 +15,7 @@ export async function testDevice(project = 'demo-gchat') {
         signature: await sign(registerPayload({ project, deviceId, nonce, uid, tokenHash: sha256hex(token), platform })) };
     },
     async release(uid, nonce) {
-      return { deviceId, uid, nonce, signature: await sign(releasePayload({ project, deviceId, nonce, uid })) };
+      return { deviceId, publicKey, uid, nonce, signature: await sign(releasePayload({ project, deviceId, nonce, uid })) };
     }
   };
 }

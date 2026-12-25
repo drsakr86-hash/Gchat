@@ -15,4 +15,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm install --no-audit --no-fund && npm install -g firebase-tools@15
-      - run: npm test
+      # Emulators only, with a demo project and no credentials: this job cannot deploy anything.
+      - name: Rules, Storage and registry tests on the emulators
+        shell: bash
+        run: |
+          npm test 2>&1 | tee result.txt
+          grep -q '^# fail 0' result.txt
+          grep -q '^# skipped 0' result.txt
+          grep -q '^# todo 0' result.txt

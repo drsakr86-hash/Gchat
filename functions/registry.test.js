@@ -70,8 +70,9 @@ test('device A cannot release device B', async () => {
   const s = setup(), a = await testDevice(), b = await testDevice();
   await s.join(a, 'alice', 't1');
   const rb = await s.join(b, 'alice', 't2');
-  const forged = { ...(await a.release('alice', rb.nonce)), deviceId: b.deviceId };
-  await assert.rejects(s.reg.release(forged), e => e.reason === 'signature');
+  const fromA = await a.release('alice', rb.nonce);
+  await assert.rejects(s.reg.release({ ...fromA, deviceId: b.deviceId }), e => e.reason === 'deviceId');
+  await assert.rejects(s.reg.release({ ...fromA, deviceId: b.deviceId, publicKey: b.publicKey }), e => e.reason === 'signature');
   assert.equal((await s.leave(await testDevice(), 'alice', rb.nonce)).status, 'ignored');
   assert.deepEqual(await s.sendList('alice'), ['t1', 't2']);
 });
@@ -199,4 +200,12 @@ test('two devices of one account detached together leave no ghost slot', async (
   assert.equal((await s.join(d, 'bob', 't2', a.nonce)).status, 'rotate');   // t2 belongs to e, never public
   assert.deepEqual(s.docs.get('privateUserData/alice').activeDevices, []);
   assert.deepEqual(await s.sendList('alice'), []);
+});
+
+test('junk release requests are refused before any database read', async () => {
+  const reg = createRegistry({ db: { doc: () => ({}), runTransaction: () => assert.fail('database touched') }, project: 'demo-gchat' });
+  const d = await testDevice(), e = await testDevice();
+  const good = await d.release('alice', '');
+  for (const bad of [{}, { ...good, uid: 'bob' }, { ...good, publicKey: e.publicKey }, { ...good, signature: 'A'.repeat(86) }])
+    await assert.rejects(reg.release(bad), err => !!err.reason);
 });

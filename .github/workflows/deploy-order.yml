@@ -1,0 +1,19 @@
+name: Functions must be live before the client
+# Fails a pull request to main while registerDevice and releaseDevice are not deployed:
+# merging publishes the site, and the new client depends on them. It only reads; it deploys nothing.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['index.html', '.github/workflows/deploy-order.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the live functions to refuse an empty request
+        run: |
+          base=https://us-central1-chat-641b0.cloudfunctions.net
+          code() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"data":{}}' "$base/$1"; }
+          r=$(code releaseDevice); g=$(code registerDevice)
+          echo "releaseDevice=$r (expected 400)  registerDevice=$g (expected 401)"
+          test "$r" = 400 && test "$g" = 401
