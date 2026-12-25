@@ -6,20 +6,22 @@ import { ref, uploadBytes, uploadBytesResumable, getDownloadURL, getBytes, delet
 
 let env, a, b, x, anon;
 const data = new Uint8Array([1, 2, 3]);
+const type = p => ({ contentType: p.endsWith('.jpg') ? 'image/jpeg' : p.endsWith('.webm') ? 'audio/webm;codecs=opus' : p.endsWith('.html') ? 'text/html' : p.endsWith('.svg') ? 'image/svg+xml' : 'application/pdf' });
+const as = (u, verified = true) => env.authenticatedContext(u, { email: u + '@t', email_verified: verified }).storage();
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-gchat', storage: { host: '127.0.0.1', port: 9199, rules: fs.readFileSync(new URL('../storage.rules', import.meta.url), 'utf8') } });
-  [a, b, x] = ['a1', 'b2', 'x3'].map(u => env.authenticatedContext(u).storage()); anon = env.unauthenticatedContext().storage();
+  [a, b, x] = ['a1', 'b2', 'x3'].map(u => as(u)); anon = env.unauthenticatedContext().storage();
 });
 after(() => env.cleanup());
 beforeEach(async () => {
   await env.clearStorage();
-  await env.withSecurityRulesDisabled(async c => { await uploadBytes(ref(c.storage(), 'chats/a1_b2/photo.jpg'), data); });
+  await env.withSecurityRulesDisabled(async c => { await uploadBytes(ref(c.storage(), 'chats/a1_b2/photo.jpg'), data, type('.jpg')); });
 });
 
 test('both members upload the way the app does, and open each other\'s files', async () => {
   for (const s of [a, b]) {
     for (const p of ['1_صورة.jpg', 'voice_1.webm', 'files/1_report.pdf']) {
-      const t = await ok(uploadBytesResumable(ref(s, `chats/a1_b2/${s === a ? 'a' : 'b'}${p}`), data).then(r => r));
+      const t = await ok(uploadBytesResumable(ref(s, p.startsWith('files/') ? `chats/a1_b2/files/${s === a ? 'a' : 'b'}${p.slice(6)}` : `chats/a1_b2/${s === a ? 'a' : 'b'}${p}`), data, type(p)).then(r => r));
       await ok(getDownloadURL(t.ref));
     }
     await ok(getDownloadURL(ref(s, 'chats/a1_b2/photo.jpg')));
@@ -33,6 +35,17 @@ test('strangers and signed-out visitors can do nothing', async () => {
   }
 });
 test('part of a user id is not a member; members cannot replace or delete', async () => {
-  await no(getBytes(ref(env.authenticatedContext('a').storage(), 'chats/a1_b2/photo.jpg')));
+  await no(getBytes(ref(as('a'), 'chats/a1_b2/photo.jpg')));
   await no(uploadBytes(ref(b, 'chats/a1_b2/photo.jpg'), data)); await no(deleteObject(ref(b, 'chats/a1_b2/photo.jpg')));
+});
+
+test('wrong type, too big, or unconfirmed e-mail is refused', async () => {
+  await no(uploadBytes(ref(a, 'chats/a1_b2/page.html'), data, type('.html')));
+  await no(uploadBytes(ref(a, 'chats/a1_b2/files/page.html'), data, type('.html')));
+  await no(uploadBytes(ref(a, 'chats/a1_b2/files/x.svg'), data, type('.svg')));
+  await no(uploadBytes(ref(a, 'chats/a1_b2/x.svg'), data, type('.svg')));
+  await no(uploadBytes(ref(a, 'chats/a1_b2/doc.pdf'), data, type('.pdf')));
+  await no(uploadBytes(ref(a, 'chats/a1_b2/big.jpg'), new Uint8Array(10 * 1024 * 1024 + 1), type('.jpg')));
+  await no(uploadBytes(ref(as('a1', false), 'chats/a1_b2/n.jpg'), data, type('.jpg')));
+  await no(getBytes(ref(as('a1', false), 'chats/a1_b2/photo.jpg')));
 });
