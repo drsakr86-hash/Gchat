@@ -16,15 +16,39 @@ export function recipients(conversation, msg) {
   return msg.senderId && members.includes(msg.senderId) ? members.filter(m => m !== msg.senderId) : [];
 }
 
-export function buildPush({ tokens, senderName, msg, chatId }) {
+// `generic` hides the sender and the text: the Android app shows whatever arrives,
+// without knowing who is signed in on the phone.
+export function buildPush({ tokens, senderName, msg, chatId, recipientUid, generic = false }) {
+  const shown = generic ? { title: 'Gchat', body: 'رسالة جديدة' }
+    : { title: cut(senderName, 60) || 'رسالة جديدة', body: messageText(msg) };
   return {
     tokens,
-    data: { title: cut(senderName, 60) || 'رسالة جديدة', body: messageText(msg), chatId, senderId: msg.senderId },
+    data: { ...shown, chatId, senderId: msg.senderId, ...(recipientUid ? { recipientUid } : {}) },
     webpush: { headers: { Urgency: 'high', TTL: '86400' } },
-    android: { priority: 'high' }
+    android: { priority: 'high', ttl: 86400000 }   // a waiting push expires after a day, not four weeks
   };
 }
 
 const GONE = ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'];
 export const deadTokens = (tokens, responses) =>
   tokens.filter((_, i) => responses[i] && !responses[i].success && GONE.includes(responses[i].error && responses[i].error.code));
+
+// Sends one message to one user and cleans up tokens that Firebase reports as gone.
+export async function deliver({ registry, send, removeLegacy, session, uid, legacy, senderName, msg, chatId }) {
+  const targets = await registry.targets(uid, legacy, session);
+  const totals = { sent: 0, failed: 0, removed: 0 };
+  for (const generic of [false, true]) {
+    const group = targets.filter(t => (t.platform === 'android') === generic);
+    if (!group.length) continue;
+    const tokens = group.map(t => t.token);
+    const res = await send(buildPush({ tokens, senderName, msg, chatId, recipientUid: uid, generic }));
+    totals.sent += res.successCount;
+    totals.failed += res.failureCount;
+    const dead = deadTokens(tokens, res.responses);
+    for (const t of group) if (t.deviceId && dead.includes(t.token)) await registry.removeDead(uid, t.deviceId, t.tokenHash);
+    const old = dead.filter(t => (legacy || []).includes(t));
+    if (old.length) await removeLegacy(old);
+    totals.removed += dead.length;
+  }
+  return totals;
+}

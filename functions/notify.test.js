@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { messageText, recipients, buildPush, deadTokens } from './notify.js';
+import { messageText, recipients, buildPush, deadTokens, deliver } from './notify.js';
 
 test('the other member is notified, never the sender', () => {
   assert.deepEqual(recipients({ members: ['a', 'b'] }, { senderId: 'a' }), ['b']);
@@ -22,4 +22,47 @@ test('push is data-only with string values', () => {
 test('only unregistered phones are forgotten', () => {
   const r = [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }, { success: false, error: { code: 'messaging/internal-error' } }];
   assert.deepEqual(deadTokens(['1', '2', '3'], r), ['2']);
+});
+
+// ── delivery across the new private records and the old list ──
+function fakes(targets, goneTokens = []) {
+  const sent = [], deadRecords = [], deadLegacy = [];
+  return {
+    sent, deadRecords, deadLegacy,
+    args: {
+      uid: 'bob', session: { disabled: false, validSince: 0 }, senderName: 'Alice', chatId: 'a_b', msg: { senderId: 'alice', text: 'secret', type: 'text' },
+      legacy: targets.filter(t => !t.deviceId).map(t => t.token),
+      registry: { targets: async () => targets, removeDead: async (...a) => deadRecords.push(a) },
+      removeLegacy: async d => deadLegacy.push(...d),
+      send: async m => { sent.push(m); const responses = m.tokens.map(t => goneTokens.includes(t)
+        ? { success: false, error: { code: 'messaging/registration-token-not-registered' } } : { success: true });
+        return { responses, successCount: responses.filter(r => r.success).length, failureCount: responses.filter(r => !r.success).length }; }
+    }
+  };
+}
+const rec = (token, platform, deviceId = 'd-' + token) => ({ token, platform, deviceId, tokenHash: 'h-' + token });
+
+test('Android devices get no name and no text; others get both, and who it is for', async () => {
+  const f = fakes([rec('web1', 'web'), rec('and1', 'android'), { token: 'old1', platform: 'unknown' }]);
+  await deliver(f.args);
+  const by = Object.fromEntries(f.sent.flatMap(m => m.tokens.map(t => [t, m])));
+  assert.deepEqual(Object.keys(by).sort(), ['and1', 'old1', 'web1']);
+  assert.equal(f.sent.flatMap(m => m.tokens).length, 3);   // each token once
+  assert.deepEqual([by.and1.data.title, by.and1.data.body, by.and1.data.recipientUid], ['Gchat', 'رسالة جديدة', 'bob']);
+  assert.ok(!JSON.stringify(by.and1).includes('secret') && !JSON.stringify(by.and1).includes('Alice'));
+  assert.deepEqual([by.web1.data.title, by.web1.data.body], ['Alice', 'secret']);
+  assert.equal(by.web1.android.ttl, 86400000);
+});
+
+test('a gone token is removed from the place it was in, and only it', async () => {
+  const f = fakes([rec('a', 'web'), rec('b', 'web'), { token: 'old', platform: 'unknown' }], ['a', 'old']);
+  await deliver(f.args);
+  assert.deepEqual(f.deadRecords, [['bob', 'd-a', 'h-a']]);
+  assert.deepEqual(f.deadLegacy, ['old']);
+});
+
+test('nobody to send to: nothing is sent', async () => {
+  const f = fakes([]);
+  await deliver(f.args);
+  assert.equal(f.sent.length, 0);
 });

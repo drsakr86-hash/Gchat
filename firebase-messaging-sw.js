@@ -3,6 +3,20 @@
 
 const HOME = '/Gchat/';
 
+// The account signed in on this browser, as index.html stored it (null = signed out or unknown).
+const currentUid = () => new Promise(resolve => {
+  try {
+    const open = indexedDB.open('gchat-push', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const get = open.result.transaction('kv').objectStore('kv').get('uid');
+      get.onsuccess = () => { open.result.close(); resolve(get.result || null); };
+      get.onerror = () => resolve(null);
+    };
+  } catch (e) { resolve(null); }
+});
+
 self.addEventListener('push', event => {
   let d = {};
   try { d = (event.data && event.data.json().data) || {}; } catch (e) { /* not ours: show the default text */ }
@@ -10,6 +24,8 @@ self.addEventListener('push', event => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // The app is on screen: it already shows its own in-app alert.
     if (windows.some(c => c.visibilityState === 'visible' && c.url.includes(HOME))) return;
+    // Meant for an account that is not signed in here: no name, no text, no link to the chat.
+    if (d.recipientUid && d.recipientUid !== await currentUid()) d = {};
     await self.registration.showNotification(d.title || 'Gchat', {
       body: d.body || 'رسالة جديدة',
       icon: HOME + 'icons/icon-192.png',

@@ -3,11 +3,12 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getAuth } from 'firebase-admin/auth';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
-import { recipients, buildPush, deadTokens } from './notify.js';
+import { recipients, deliver } from './notify.js';
 import { messageFiles } from './cleanup.js';
 import { createRegistry } from './registry.js';
 import { BadRequest } from './device-auth.js';
@@ -40,6 +41,18 @@ export const registerDevice = onCall(CALL, req => {
 // No sign-in required: a sign-out made offline arrives later, signed with the device key.
 export const releaseDevice = onCall(CALL, req => deviceCall('release', () => registry.release(req.data)));
 
+// Devices signed in before a password change (or of a disabled account) stop receiving.
+// null = could not be read: the private device records are then skipped rather than trusted.
+async function sessionOf(uid) {
+  try {
+    const user = await getAuth().getUser(uid);
+    return { disabled: user.disabled, validSince: user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) / 1000 : 0 };
+  } catch (e) {
+    logger.warn('session check failed', { code: e.code });
+    return e.code === 'auth/user-not-found' ? { disabled: true, validSince: 0 } : null;
+  }
+}
+
 export const notifyNewMessage = onDocumentCreated(
   // maxInstances is a cost guard: a burst of messages waits in a queue instead of starting more servers.
   { document: 'conversations/{chatId}/messages/{messageId}', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60 },
@@ -52,13 +65,13 @@ export const notifyNewMessage = onDocumentCreated(
 
     const [sender, ...users] = await db.getAll(...[msg.senderId, ...to].map(uid => db.doc(`users/${uid}`)));
     const senderName = sender.get('name');
-    await Promise.all(users.map(async user => {
-      const tokens = [...new Set(user.get('fcmTokens') || [])].slice(0, 500);
-      if (!tokens.length) return;
-      const res = await getMessaging().sendEachForMulticast(buildPush({ tokens, senderName, msg, chatId }));
-      const dead = deadTokens(tokens, res.responses);
-      if (dead.length) await user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) });
-      logger.info('notified', { sent: res.successCount, failed: res.failureCount, removed: dead.length }); // no names or text
+    await Promise.all(users.map(async (user, i) => {
+      const totals = await deliver({
+        registry, uid: to[i], session: await sessionOf(to[i]), legacy: user.get('fcmTokens') || [], senderName, msg, chatId,
+        send: message => getMessaging().sendEachForMulticast(message),
+        removeLegacy: dead => user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) })
+      });
+      if (totals.sent || totals.failed) logger.info('notified', totals); // counts only, no names or text
     }));
   }
 );
