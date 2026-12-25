@@ -11,7 +11,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   try {
     const result = op === 'registerDevice' ? await reg.register(uid, 100, data)
       : op === 'releaseDevice' ? await reg.release(data)
-      : (await reg.targets(uid, data || [], { disabled: false, validSince: 0 })).map(t => t.token);
+      : (await reg.targets(uid, data || [], { disabled: false, validSince: 10, createdAt: 10 })).map(t => t.token);
     out = { result };
   } catch (e) {
     out = { error: 'functions/invalid-argument', reason: e.reason || String(e) };

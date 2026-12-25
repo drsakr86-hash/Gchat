@@ -2,13 +2,13 @@
 // Firestore emulator by rules-test/registry.emulator.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRegistry, MAX_DEVICES, MAX_CALLS_PER_HOUR } from './registry.js';
+import { createRegistry, MAX_DEVICES, MAX_CALLS_PER_HOUR, sessionFrom } from './registry.js';
 import { deliver } from './notify.js';
 import { sha256hex } from './device-auth.js';
 import { memoryDb } from './memory-db.js';
 import { testDevice } from './device-fixture.js';
 
-const NOW = { disabled: false, validSince: 0 };
+const NOW = { disabled: false, validSince: 10, createdAt: 10 };   // never revoked
 function setup() {
   const mem = memoryDb();
   let clock = Date.parse('2026-12-25T00:00:00Z'), n = 0;
@@ -219,15 +219,35 @@ test('parallel changes cannot pass the limit', async () => {
   assert.equal((await s.sendList('alice')).length, 1);
 });
 
-test('old-list tokens stop at a password change, a disabled account or an unreadable session', async () => {
-  const s = setup(), created = 1000, session = over => ({ disabled: false, validSince: created, createdAt: created, ...over });
-  assert.deepEqual(await s.sendList('alice', ['old'], session()), ['old']);                          // never changed
-  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: created + 60 })), ['old']);
-  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: created + 61 })), []);   // changed or reset
-  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: 0 })), ['old']);
-  assert.deepEqual(await s.sendList('alice', ['old'], { disabled: false, validSince: 500 }), []);    // creation time unknown
-  assert.deepEqual(await s.sendList('alice', ['old'], session({ disabled: true })), []);
+test('old-list tokens are used only while Auth proves no session was revoked', async () => {
+  const s = setup(), created = 1000;
+  const old = over => s.sendList('alice', ['old'], { disabled: false, validSince: created, createdAt: created, ...over });
+  assert.deepEqual(await old({}), ['old']);                              // new account: both set at sign-up
+  assert.deepEqual(await old({ validSince: created - 1 }), ['old']);
+  for (const later of [1, 2, 59, 60, 61, 86400])                         // changed or reset, also in the first minute
+    assert.deepEqual(await old({ validSince: created + later }), [], 'changed after ' + later);
+  for (const bad of [undefined, null, NaN, Infinity, 0, -5, 999.5, '1000', true, {}]) {
+    assert.deepEqual(await old({ validSince: bad }), [], 'validSince ' + String(bad));
+    assert.deepEqual(await old({ createdAt: bad }), [], 'createdAt ' + String(bad));
+  }
+  for (const disabled of [true, undefined, null, 0, 'false'])
+    assert.deepEqual(await old({ disabled }), [], 'disabled ' + String(disabled));
   assert.deepEqual(await s.sendList('alice', ['old'], null), []);
+});
+
+test('sessionFrom: missing or malformed Auth values never allow the old list', async () => {
+  const s = setup(), at = new Date('2026-01-01T00:00:00Z').toUTCString();
+  const list = async user => s.sendList('alice', ['old'], sessionFrom(user));
+  const user = (over = {}, metadata = { creationTime: at }) => ({ disabled: false, tokensValidAfterTime: at, metadata, ...over });
+  assert.deepEqual(await list(user()), ['old']);
+  assert.deepEqual(await list(user({ tokensValidAfterTime: new Date('2026-01-01T00:00:30Z').toUTCString() })), []);
+  for (const bad of [undefined, null, '', 'soon', 'Invalid Date', '2026', '1', 0, 1767225600000, new Date()]) {
+    assert.deepEqual(await list(user({ tokensValidAfterTime: bad })), [], 'validSince ' + String(bad));
+    assert.deepEqual(await list(user({}, { creationTime: bad })), [], 'creationTime ' + String(bad));
+  }
+  assert.deepEqual(await list(user({}, null)), []);
+  assert.deepEqual(await list(user({}, {})), []);
+  assert.deepEqual(await list(user({ disabled: undefined })), []);
 });
 
 test('after a password change a re-registered device is served and the old list is not', async () => {
@@ -266,7 +286,7 @@ test('junk release requests are refused before any database read', async () => {
 test('through the real registry, an old-list token gets a generic push and only the web record gets details', async () => {
   const s = setup(), d = await testDevice(), sent = [];
   await s.join(d, 'alice', 'web-token');
-  await deliver({ registry: s.reg, uid: 'alice', legacy: ['old-token', 'web-token'], session: { disabled: false, validSince: 0 },
+  await deliver({ registry: s.reg, uid: 'alice', legacy: ['old-token', 'web-token'], session: NOW,
     senderName: 'Bob', msg: { type: 'text', text: 'secret', senderId: 'bob' }, chatId: 'alice_bob', removeLegacy: async () => {},
     send: async m => { sent.push(m); return { responses: m.tokens.map(() => ({ success: true })), successCount: m.tokens.length, failureCount: 0 }; } });
   assert.deepEqual(sent.map(m => [m.tokens, m.data.body]), [[['web-token'], 'secret'], [['old-token'], 'رسالة جديدة']]);

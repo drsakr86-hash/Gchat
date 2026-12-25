@@ -10,7 +10,7 @@ const PROJECT = 'demo-gchat-registry';   // its own project: the rules tests cle
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8085';
 const db = getFirestore(initializeApp({ projectId: PROJECT }));
 const reg = createRegistry({ db, project: PROJECT });
-const NOW = { disabled: false, validSince: 0 };
+const NOW = { disabled: false, validSince: 10, createdAt: 10 };
 const list = async uid => (await reg.targets(uid, [], NOW)).map(t => t.token).sort();
 const join = async (d, uid, token, nonce = '') => reg.register(uid, 100, await d.register(uid, token, nonce));
 const device = () => testDevice(PROJECT);

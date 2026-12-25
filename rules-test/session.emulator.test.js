@@ -20,21 +20,52 @@ async function client(method, body) {
   return r.json();
 }
 
-test('new account: old-list tokens are used; after a password change: none', { timeout: 120_000 }, async () => {
-  const email = `s${Date.now()}@example.com`;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+let n = 0;
+async function account() {
+  // Sign up early in a second: the emulator takes the two timestamps a moment apart.
+  while (Date.now() % 1000 > 300) await pause(20);
+  const email = `s${Date.now()}-${n++}@example.com`;
   const u = await client('signUp', { email, password: 'first-password' });
   const read = async () => sessionFrom(await getAuth(app).getUser(u.localId));
   const list = async () => (await reg.targets(u.localId, ['old-token'], await read())).map(t => t.token);
-  assert.deepEqual(await list(), ['old-token']);
-  await new Promise(r => setTimeout(r, 62_000));   // past the new-account allowance
-  // Confirming the e-mail (every Gchat user does) must not look like a password change.
+  return { ...u, email, read, list };
+}
+async function verifyEmail(u) {
   await client('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: u.idToken });
   const { oobCodes } = await (await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/demo-gchat/oobCodes`)).json();
-  await client('update', { oobCode: oobCodes.findLast(c => c.requestType === 'VERIFY_EMAIL' && c.email === email).oobCode });
+  await client('update', { oobCode: oobCodes.findLast(c => c.requestType === 'VERIFY_EMAIL' && c.email === u.email).oobCode });
   assert.ok((await getAuth(app).getUser(u.localId)).emailVerified);
-  assert.deepEqual(await list(), ['old-token']);
+}
+
+test('new account and e-mail confirmation: the old list is used', async () => {
+  const u = await account(), before = await u.read();
+  assert.ok(before.validSince <= before.createdAt, JSON.stringify(before));
+  assert.deepEqual(await u.list(), ['old-token']);
+  await pause(2000);
+  await verifyEmail(u);   // every Gchat user does this; it must not look like a password change
+  assert.deepEqual(await u.read(), before);
+  assert.deepEqual(await u.list(), ['old-token']);
+});
+
+test('password change seconds after sign-up: the old list is not used', async () => {
+  const u = await account();
+  await verifyEmail(u);
+  await pause(2000);
   await client('update', { idToken: u.idToken, password: 'second-password' });
-  const after = await read();
-  assert.ok(after.validSince > after.createdAt + 60, JSON.stringify(after));
-  assert.deepEqual(await list(), []);
+  const after = await u.read();
+  assert.ok(after.validSince > after.createdAt && after.validSince - after.createdAt < 60, JSON.stringify(after));
+  assert.deepEqual(await u.list(), []);
+});
+
+test('password reset: the old list is not used', async () => {
+  const u = await account();
+  await pause(2000);
+  await client('sendOobCode', { requestType: 'PASSWORD_RESET', email: u.email });
+  const { oobCodes } = await (await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/demo-gchat/oobCodes`)).json();
+  const oobCode = oobCodes.findLast(c => c.requestType === 'PASSWORD_RESET' && c.email === u.email).oobCode;
+  const r = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=fake`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oobCode, newPassword: 'third-password' }) });
+  assert.ok(r.ok, 'reset ' + r.status);
+  assert.deepEqual(await u.list(), []);
 });

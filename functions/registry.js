@@ -15,14 +15,24 @@ export const MAX_CALLS_PER_HOUR = 300;          // every signed request, repeats
 const HOUR = 3600_000;
 const NEW_ACCOUNT_SECONDS = 60;
 
+// Whole seconds from one of the Admin SDK's date strings: null if absent, NaN if anything else.
+const seconds = v => v === undefined || v === null ? null
+  : typeof v === 'string' && new Date(v).toUTCString() === v ? Date.parse(v) / 1000 : NaN;
+
 // What Firebase Auth says about an account, from an Admin SDK UserRecord.
 export const sessionFrom = user => ({
-  disabled: !!user.disabled,
-  validSince: user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) / 1000 : 0,
-  createdAt: user.metadata && user.metadata.creationTime ? Date.parse(user.metadata.creationTime) / 1000 : 0
+  disabled: user.disabled,
+  validSince: seconds(user.tokensValidAfterTime),
+  createdAt: seconds(user.metadata && user.metadata.creationTime)
 });
-// Auth moves validSince forward on a password change or reset. A new account also has one, at its creation.
-const revoked = session => session.validSince > (session.createdAt || 0) + NEW_ACCOUNT_SECONDS;
+
+// True only when Auth shows that no session was revoked after the account was created: both times
+// are there, and the revocation time (set at sign-up, moved by a password change or reset) is not
+// later than the creation time. Anything missing, invalid or later means false.
+// Limit: both are whole seconds, so a change within the second of sign-up cannot be seen.
+const neverRevoked = s => s.disabled === false
+  && Number.isInteger(s.validSince) && Number.isInteger(s.createdAt)
+  && s.createdAt > 0 && s.validSince > 0 && s.validSince <= s.createdAt;
 
 export function createRegistry({ db, project, now = () => new Date(), newNonce = () => randomBytes(16).toString('base64url') }) {
   const userRef = uid => db.doc(`privateUserData/${uid}`);
@@ -191,8 +201,8 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
     }
     const old = [...new Set(legacyTokens || [])].filter(t => typeof t === 'string' && t && !out.has(t));
     // Old-list tokens carry no sign-in time, so none of them can be told apart after a password change:
-    // once the account's sessions were revoked, or if that cannot be checked, none is used.
-    if (old.length && session && !session.disabled && !revoked(session)) {
+    // they are used only while Auth proves that no session was ever revoked.
+    if (old.length && session && neverRevoked(session)) {
       const owners = await db.getAll(...old.map(t => ownerRef(sha256hex(t))));
       old.forEach((t, i) => { if (!owners[i].exists) out.set(t, { token: t, platform: 'unknown' }); });
     }
