@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRegistry, MAX_DEVICES } from './registry.js';
+import { deliver } from './notify.js';
 import { sha256hex } from './device-auth.js';
 import { memoryDb } from './memory-db.js';
 import { testDevice } from './device-fixture.js';
@@ -208,4 +209,13 @@ test('junk release requests are refused before any database read', async () => {
   const good = await d.release('alice', '');
   for (const bad of [{}, { ...good, uid: 'bob' }, { ...good, publicKey: e.publicKey }, { ...good, signature: 'A'.repeat(86) }])
     await assert.rejects(reg.release(bad), err => !!err.reason);
+});
+
+test('through the real registry, an old-list token gets a generic push and only the web record gets details', async () => {
+  const s = setup(), d = await testDevice(), sent = [];
+  await s.join(d, 'alice', 'web-token');
+  await deliver({ registry: s.reg, uid: 'alice', legacy: ['old-token', 'web-token'], session: { disabled: false, validSince: 0 },
+    senderName: 'Bob', msg: { type: 'text', text: 'secret', senderId: 'bob' }, chatId: 'alice_bob', removeLegacy: async () => {},
+    send: async m => { sent.push(m); return { responses: m.tokens.map(() => ({ success: true })), successCount: m.tokens.length, failureCount: 0 }; } });
+  assert.deepEqual(sent.map(m => [m.tokens, m.data.body]), [[['web-token'], 'secret'], [['old-token'], 'رسالة جديدة']]);
 });

@@ -16,8 +16,8 @@ export function recipients(conversation, msg) {
   return msg.senderId && members.includes(msg.senderId) ? members.filter(m => m !== msg.senderId) : [];
 }
 
-// `generic` hides the sender and the text: the Android app shows whatever arrives,
-// without knowing who is signed in on the phone.
+// `generic` hides the sender and the text. Only a registered web device gets them: the Android app
+// shows whatever arrives without knowing who is signed in, and an old-list token could be either.
 export function buildPush({ tokens, senderName, msg, chatId, recipientUid, generic = false }) {
   const shown = generic ? { title: 'Gchat', body: 'رسالة جديدة' }
     : { title: cut(senderName, 60) || 'رسالة جديدة', body: messageText(msg) };
@@ -39,7 +39,7 @@ export async function deliver({ registry, send, removeLegacy, session, uid, lega
   const totals = { sent: 0, failed: 0, removed: 0, errors: [] };
   const attempt = async work => { try { await work(); } catch (e) { totals.errors.push(String(e.code || 'unknown')); } };
   for (const generic of [false, true]) {
-    const group = targets.filter(t => (t.platform === 'android') === generic);
+    const group = targets.filter(t => (t.platform !== 'web') === generic);
     if (!group.length) continue;
     const tokens = group.map(t => t.token);
     await attempt(async () => {

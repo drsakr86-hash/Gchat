@@ -42,7 +42,7 @@ function fakes(targets, goneTokens = []) {
 }
 const rec = (token, platform, deviceId = 'd-' + token) => ({ token, platform, deviceId, tokenHash: 'h-' + token });
 
-test('Android devices get no name and no text; others get both, and who it is for', async () => {
+test('only registered web devices get name and text; Android and unknown do not', async () => {
   const f = fakes([rec('web1', 'web'), rec('and1', 'android'), { token: 'old1', platform: 'unknown' }]);
   await deliver(f.args);
   const by = Object.fromEntries(f.sent.flatMap(m => m.tokens.map(t => [t, m])));
@@ -50,6 +50,7 @@ test('Android devices get no name and no text; others get both, and who it is fo
   assert.equal(f.sent.flatMap(m => m.tokens).length, 3);   // each token once
   assert.deepEqual([by.and1.data.title, by.and1.data.body, by.and1.data.recipientUid], ['Gchat', 'رسالة جديدة', 'bob']);
   assert.ok(!JSON.stringify(by.and1).includes('secret') && !JSON.stringify(by.and1).includes('Alice'));
+  assert.deepEqual([by.old1.data.title, by.old1.data.body, by.old1.data.recipientUid], ['Gchat', 'رسالة جديدة', 'bob']);
   assert.deepEqual([by.web1.data.title, by.web1.data.body], ['Alice', 'secret']);
   assert.equal(by.web1.android.ttl, 86400000);
 });
@@ -76,4 +77,16 @@ test('a failing send or clean-up does not stop the other group, and records only
   assert.deepEqual(totals.errors, ['messaging/internal-error', '14']);
   assert.equal(f.sent.length, 1);
   assert.ok(!JSON.stringify(totals).includes('web1'));
+});
+
+test('an unknown or missing platform never receives message content, whatever the message type', async () => {
+  for (const msg of [{ type: 'text', text: 'secret' }, { type: 'image', url: 'https://x/secret' }, { type: 'audio' }, { type: 'file', fileName: 'secret.pdf' }]) {
+    const f = fakes([{ token: 'u', platform: 'unknown' }, { token: 'n' }, { token: 'w', platform: 'WEB' }]);
+    await deliver({ ...f.args, msg: { ...msg, senderId: 'alice' } });
+    assert.equal(f.sent.length, 1);
+    assert.deepEqual(f.sent[0].tokens, ['u', 'n', 'w']);
+    assert.deepEqual([f.sent[0].data.title, f.sent[0].data.body], ['Gchat', 'رسالة جديدة']);
+    assert.ok(!/secret|Alice|📷|🎤|📎/.test(JSON.stringify(f.sent[0])));
+    assert.equal(f.sent[0].notification, undefined);   // data only: nothing is drawn by FCM itself
+  }
 });

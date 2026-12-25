@@ -10,9 +10,11 @@ const currentUid = () => new Promise(resolve => {
     open.onupgradeneeded = () => open.result.createObjectStore('kv');
     open.onerror = () => resolve(null);
     open.onsuccess = () => {
-      const get = open.result.transaction('kv').objectStore('kv').get('uid');
-      get.onsuccess = () => { open.result.close(); resolve(get.result || null); };
-      get.onerror = () => resolve(null);
+      try {
+        const get = open.result.transaction('kv').objectStore('kv').get('uid');
+        get.onsuccess = () => { open.result.close(); resolve(get.result || null); };
+        get.onerror = () => resolve(null);
+      } catch (e) { resolve(null); }
     };
   } catch (e) { resolve(null); }
 });
@@ -24,8 +26,10 @@ self.addEventListener('push', event => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // The app is on screen: it already shows its own in-app alert.
     if (windows.some(c => c.visibilityState === 'visible' && c.url.includes(HOME))) return;
-    // Meant for an account that is not signed in here: no name, no text, no link to the chat.
-    if (d.recipientUid && d.recipientUid !== await currentUid()) d = {};
+    // Details only when the push names its account and that account is signed in here. Otherwise
+    // (also a push queued by the old server): no name, no text, no link to the chat.
+    const uid = await currentUid();
+    if (!d.recipientUid || !uid || d.recipientUid !== uid) d = {};
     await self.registration.showNotification(d.title || 'Gchat', {
       body: d.body || 'رسالة جديدة',
       icon: HOME + 'icons/icon-192.png',
