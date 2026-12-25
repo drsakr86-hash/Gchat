@@ -1,9 +1,13 @@
 rules_version = '2';
-// Gchat: the files of a chat belong to its two members. The chat's id is their two user ids joined by "_" (gid() in index.html).
+// Gchat: the files of a chat belong to its members. A pair's chat id is their two user ids joined by "_" (gid() in index.html);
+// a group's id starts with "g-" and its members are read from Firestore.
 service firebase.storage {
   match /b/{bucket}/o {
     function isMember(chatId) {
-      return request.auth != null && request.auth.token.email_verified == true && request.auth.uid in chatId.split('_');
+      return request.auth != null && request.auth.token.email_verified == true
+        && (chatId.matches('g-[A-Za-z0-9]{10,40}')
+            ? request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(chatId)).data.members
+            : request.auth.uid in chatId.split('_'));
     }
     // The app only uploads new files and asks for their link. Nobody may list, replace or delete.
     // Photos and voice messages.

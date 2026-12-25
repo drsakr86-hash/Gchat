@@ -10,6 +10,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { recipients, deliver } from './notify.js';
 import { messageFiles } from './cleanup.js';
+import { deleteChat, Refused } from './delete-chat.js';
 import { createRegistry, sessionFrom } from './registry.js';
 import { BadRequest } from './device-auth.js';
 import { createLimiter } from './limiter.js';
@@ -25,6 +26,7 @@ const CALL = { maxInstances: 2, memory: '256MiB', cpu: 'gcf_gen1', timeoutSecond
 // Per instance and per minute. The address can be forged by a caller, so `total` is the real bound.
 const registerLimit = createLimiter({ perKey: 10, total: 60 });
 const releaseLimit = createLimiter({ perKey: 10, total: 30 });
+const deleteLimit = createLimiter({ perKey: 10, total: 30 });
 const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
@@ -51,6 +53,18 @@ export const releaseDevice = onCall(CALL, req => {
   return deviceCall('release', () => registry.release(req.data));
 });
 
+export const deleteConversation = onCall({ ...CALL, timeoutSeconds: 300 }, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!deleteLimit(req.auth.uid)) throw busy();
+  try {
+    return await deleteChat({ db, bucket: getStorage().bucket(), uid: req.auth.uid, chatId: req.data && req.data.chatId });
+  } catch (e) {
+    if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
+    logger.error('delete failed', { code: e.code });   // no ids
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
 // Devices signed in before a password change (or of a disabled account) stop receiving.
 // null = could not be read: nothing is then sent to this user (old-list tokens included).
 async function sessionOf(uid) {
@@ -70,11 +84,12 @@ export const notifyNewMessage = onDocumentCreated(
     const msg = event.data && event.data.data();
     if (!msg) return;
     const { chatId } = event.params;
-    const to = recipients((await db.doc(`conversations/${chatId}`).get()).data(), msg);
+    const chat = (await db.doc(`conversations/${chatId}`).get()).data();
+    const to = recipients(chat, msg);
     if (!to.length) return;
 
     const [sender, ...users] = await db.getAll(...[msg.senderId, ...to].map(uid => db.doc(`users/${uid}`)));
-    const senderName = sender.get('name');
+    const senderName = chat.type === 'group' ? `${sender.get('name') || 'عضو'} - ${chat.name}` : sender.get('name');
     await Promise.all(users.map(async (user, i) => {
       const totals = await deliver({
         registry, uid: to[i], session: await sessionOf(to[i]), legacy: user.get('fcmTokens') || [], senderName, msg, chatId,

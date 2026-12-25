@@ -130,7 +130,8 @@ body.light-mode .msgs{background:#ede0e0}
 .typing-bar{padding:4px 16px;font-size:11px;color:var(--accent);height:20px;flex-shrink:0}
 
 /* MESSAGE ROW — direction:ltr so me=RIGHT, them=LEFT always */
-.mrow{display:flex;align-items:flex-end;gap:7px;animation:msgPop .25s cubic-bezier(.34,1.56,.64,1) both;position:relative;margin-bottom:2px;direction:ltr;}
+.mrow{display:flex;align-items:flex-end;gap:7px;position:relative;margin-bottom:2px;direction:ltr;}
+.mrow.new{animation:msgPop .25s cubic-bezier(.34,1.56,.64,1) both}
 @keyframes msgPop{from{opacity:0;transform:translateY(10px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 .mrow.me{flex-direction:row-reverse;justify-content:flex-start;padding-left:48px}
 .mrow.them{flex-direction:row;justify-content:flex-start;padding-right:48px}
@@ -142,14 +143,28 @@ body.light-mode .msgs{background:#ede0e0}
 .mrow.them .mb{background:var(--msg-them);color:var(--text);border-radius:7.5px 7.5px 7.5px 0;box-shadow:0 1px 2px rgba(0,0,0,0.3);position:relative;margin-left:4px}
 .mrow.them .mb::after{content:"";position:absolute;bottom:0;left:-7px;width:0;height:0;border-right:8px solid var(--msg-them);border-bottom:8px solid transparent}
 .mt{display:none}
-.msg-meta{float:left;margin-top:2px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:rgba(233,237,239,0.55);direction:ltr;white-space:nowrap;margin-right:-2px;vertical-align:bottom}
+.msg-meta{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:2px;font-size:11px;line-height:1;color:rgba(233,237,239,0.6);direction:ltr;white-space:nowrap}
+.mtext{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start}
+.mtext.big{font-size:34px;line-height:1.3}
+.row-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px}
+.row-item button{background:transparent;border:none;color:#ff6584;cursor:pointer;font-family:Cairo,sans-serif;font-size:12px}
+.wide-btn{width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-family:Cairo,sans-serif;font-size:13px;cursor:pointer;margin-top:8px}
+.wide-btn.danger{color:#ff6584;border-color:rgba(255,101,132,0.4)}
+#cm-body{max-height:55vh;overflow-y:auto}
+.sender{font-size:11px;font-weight:700;margin-bottom:2px}
+.day-sep{align-self:center;position:relative;z-index:1;margin:10px 0 6px;padding:3px 12px;border-radius:8px;font-size:12px;font-weight:600;direction:rtl;background:#2a1414;color:rgba(233,237,239,0.75)}
+body.light-mode .day-sep{background:#fff;color:#667781;box-shadow:0 1px 2px rgba(0,0,0,0.12)}
 .mrow.them .msg-meta{color:rgba(134,150,160,0.85)}
 .mimg{max-width:100%;max-height:200px;border-radius:10px;display:block;cursor:pointer;object-fit:cover}
 .mimg-b{padding:3px!important}
 
 /* TICKS */
-.tick-sent{color:rgba(255,255,255,0.4)}
-.tick-read{color:#fc8181}
+.ticks{display:inline-flex}
+.ticks svg{width:17px;height:11px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tick-pending{font-size:10px}
+.tick-sent,.tick-delivered{color:rgba(255,255,255,0.5)}
+.tick-read{color:#8fe3ff}
+.tick-read svg{stroke-width:2.2}
 
 /* REPLY PREVIEW in bubble */
 .reply-ref{background:rgba(255,255,255,0.08);border-right:3px solid rgba(255,255,255,0.4);border-radius:6px;padding:5px 8px;margin-bottom:5px;font-size:11px;color:rgba(255,255,255,0.6);cursor:pointer}
@@ -414,7 +429,7 @@ body.light-mode .emj-panel{background:#fff}
           <div style="display:flex;align-items:center;gap:6px">
             <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" title="تغيير الثيم">🌙</button>
             <div class="user-av" id="my-av" onclick="toggleUserMenu()"><span id="my-av-l">؟</span>
-            <div class="logout-btn" id="user-menu" style="flex-direction:column;gap:4px;padding:8px;width:150px;left:auto;right:0;transform:none">
+            <div class="logout-btn" id="user-menu" style="flex-direction:column;gap:4px;padding:8px;width:170px;left:0;right:auto;transform:none">
               <button onclick="event.stopPropagation();openChangePwd()" style="width:100%;padding:7px;border:none;background:rgba(108,99,255,0.15);color:var(--accent);border-radius:7px;font-family:Cairo,sans-serif;font-size:12px;cursor:pointer">🔑 تغيير كلمة السر</button>
               <button onclick="event.stopPropagation();doLogout()" style="width:100%;padding:7px;border:none;background:rgba(255,101,132,0.1);color:#ff6584;border-radius:7px;font-family:Cairo,sans-serif;font-size:12px;cursor:pointer">🚪 خروج</button>
             </div>
@@ -426,7 +441,10 @@ body.light-mode .emj-panel{background:#fff}
           <span>🔍</span>
         </div>
       </div>
-      <button class="new-btn" onclick="openNew()">+ بدء محادثة جديدة</button>
+      <div style="display:flex;gap:8px;margin:0 12px">
+        <button class="new-btn" onclick="openNew()" style="flex:1;margin-left:0;margin-right:0">+ محادثة</button>
+        <button class="new-btn" onclick="openNewGroup()" style="flex:1;margin-left:0;margin-right:0" id="new-group-btn">👥 مجموعة</button>
+      </div>
       <button id="notif-btn" style="display:none;margin:0 12px 8px;padding:9px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--text);font-family:'Cairo',sans-serif;font-size:12px;font-weight:600;cursor:pointer"></button>
       <div class="contacts" id="contacts"><div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">جاري التحميل...</div></div>
     </div>
@@ -441,6 +459,7 @@ body.light-mode .emj-panel{background:#fff}
           <div style="flex:1"><div class="ch-nm" id="ch-nm"></div><div class="ch-st" id="ch-st"></div></div>
           <!-- Disappear toggle -->
           <button class="inp-btn" onclick="openDisappear()" title="رسائل تختفي" style="width:32px;height:32px;font-size:14px" id="disap-btn">⏱️</button>
+          <button class="inp-btn" onclick="openChatMenu()" title="خيارات المحادثة" style="width:32px;height:32px;font-size:18px" id="chat-menu-btn">⋮</button>
         </div>
         <!-- Pinned -->
         <div class="pinned-bar" id="pinned-bar" onclick="scrollToPin()">
@@ -486,10 +505,10 @@ body.light-mode .emj-panel{background:#fff}
           <div class="inp-row2" style="align-items:center">
             <button class="inp-btn" onclick="toggleEmj()" id="emj-btn" title="إيموجي">😊</button>
             <button class="inp-btn" onclick="document.getElementById('fa').click()" title="مرفق">📎</button>
-            <textarea class="txt-inp" id="txt" placeholder="اكتب رسالة..." rows="1" onkeydown="handleKey(event)" oninput="handleTyping(this)" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text"></textarea>
+            <textarea class="txt-inp" id="txt" placeholder="اكتب رسالة..." rows="1" onkeydown="handleKey(event)" oninput="handleTyping(this)" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" dir="auto" inputmode="text"></textarea>
             <button class="inp-btn" onclick="openCamera()" title="كاميرا" id="cam-btn">📷</button>
             <button class="inp-btn" id="mic-btn" onmousedown="startVoice()" onmouseup="stopVoice()" ontouchstart="event.preventDefault();startVoice()" ontouchend="stopVoice()" title="تسجيل صوتي">🎤</button>
-            <button class="snd-btn" onclick="send()" id="snd-btn">➤</button>
+            <button class="snd-btn" onpointerdown="event.preventDefault()" onclick="send()" id="snd-btn">➤</button>
           </div>
         </div>
       </div>
@@ -509,6 +528,41 @@ body.light-mode .emj-panel{background:#fff}
       <button class="m-cancel" onclick="closeNew()">إلغاء</button>
       <button class="m-ok" onclick="startChat()">ابدأ</button>
     </div>
+  </div>
+</div>
+
+<!-- MODAL new group -->
+<div class="modal-ov" id="group-modal">
+  <div class="modal">
+    <h3>👥 مجموعة جديدة</h3>
+    <div id="g-err" class="m-err"></div>
+    <input type="text" id="g-name" placeholder="اسم المجموعة" maxlength="60"/>
+    <input type="email" id="g-email" placeholder="بريد العضو" style="margin-top:8px" onkeydown="if(event.key==='Enter')addToNewGroup()"/>
+    <button class="m-cancel" style="width:100%;margin-top:8px" onclick="addToNewGroup()">+ إضافة العضو</button>
+    <div id="g-list"></div>
+    <div class="modal-btns">
+      <button class="m-cancel" onclick="closeModal('group-modal')">إلغاء</button>
+      <button class="m-ok" onclick="createGroup()">إنشاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL chat options / group info -->
+<div class="modal-ov" id="chat-modal">
+  <div class="modal">
+    <h3 id="cm-title"></h3>
+    <div id="cm-err" class="m-err"></div>
+    <div id="cm-body"></div>
+    <div class="modal-btns"><button class="m-cancel" onclick="closeModal('chat-modal')">إغلاق</button></div>
+  </div>
+</div>
+
+<!-- MODAL choose / confirm -->
+<div class="modal-ov" id="ask-modal" style="z-index:600">
+  <div class="modal">
+    <h3 id="ask-title"></h3>
+    <p id="ask-text"></p>
+    <div id="ask-btns" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
 </div>
 
@@ -575,9 +629,9 @@ body.light-mode .emj-panel{background:#fff}
 
 <!-- CONTEXT MENU -->
 <div class="ctx-menu" id="ctx-menu">
-  <div class="ctx-item" onclick="ctxReply()">↩️ رد</div>
-  <div class="ctx-item" onclick="ctxReact()">😍 تفاعل</div>
-  <div class="ctx-item" onclick="ctxPin()">📌 تثبيت</div>
+  <div class="ctx-item live-only" onclick="ctxReply()">↩️ رد</div>
+  <div class="ctx-item live-only" onclick="ctxReact()">😍 تفاعل</div>
+  <div class="ctx-item live-only" onclick="ctxPin()">📌 تثبيت</div>
   <div class="ctx-item danger" onclick="ctxDelete()">🗑️ حذف</div>
 </div>
 
@@ -825,12 +879,12 @@ navigator.serviceWorker?.addEventListener('message',e=>{
   if(e.data?.type==='open-chat'&&me&&e.data.senderId)openChat(e.data.chatId,e.data.senderId);
 });
 // الأندرويد: ضغطة على إشعار والتطبيق شغال
-window.GchatOpen=(cid,oid)=>{if(me&&cid===gid(me.uid,oid))openChat(cid,oid);};
+window.GchatOpen=(cid,oid)=>{if(me&&(isGroupId(cid)||cid===gid(me.uid,oid)))openChat(cid,oid);};
 async function openChatFromLink(){
   const p=new URLSearchParams(location.search),cid=p.get('chat'),oid=p.get('from');
   if(!cid||!oid)return;
   history.replaceState(null,'',location.pathname);
-  if(cid===gid(me.uid,oid))openChat(cid,oid);
+  if(isGroupId(cid)||cid===gid(me.uid,oid))openChat(cid,oid);
 }
 
 // ─── IN-APP ALERT (والتطبيق مفتوح قدامك) ──────────────────
@@ -846,16 +900,15 @@ function listenForNotifications(){
   notifUnsub=onSnapshot(q, async snap => {
     for(const change of snap.docChanges()){
       const before=seen[change.doc.id]||0;
-      seen[change.doc.id]=change.doc.data().unreadCount?.[me?.uid]||0;
+      seen[change.doc.id]=change.doc.data()?.unreadCount?.[me?.uid]||0;
       if(change.type !== 'modified' || seen[change.doc.id]<=before) continue;
       const cv = change.doc.data();
       // لو فيه رسائل غير مقروءة ليا ومش في نفس المحادثة المفتوحة
       const unread = cv.unreadCount?.[me.uid] || 0;
       if(unread > 0 && change.doc.id !== chatId && cv.lastMsg){
         // الطرف الآخر
-        const oid = cv.members.find(m=>m!==me.uid);
-        const uSnap = await getDoc(doc(db,'users',oid));
-        const senderName = uSnap.data()?.name || 'رسالة جديدة';
+        const oid = cv.type==='group' ? change.doc.id : cv.members.find(m=>m!==me.uid);
+        const senderName = cv.type==='group' ? cv.name : (await userOf(oid))?.name || 'رسالة جديدة';
         // والتطبيق في الخلفية، الـ Service Worker هو اللي بيعرض الإشعار
         if(!document.hidden){
           // التطبيق مفتوح → toast بس
@@ -871,6 +924,13 @@ const COLORS=["#6c63ff","#ff6584","#fc8181","#f59e0b","#3b82f6","#ec4899","#10b9
 const gc=uid=>COLORS[uid.charCodeAt(0)%COLORS.length];
 const gl=name=>name?name.charAt(0).toUpperCase():"؟";
 const gid=(a,b)=>[a,b].sort().join("_");
+const isGroupId=cid=>String(cid).startsWith('g-');
+const users={};   // ملفات الأعضاء المقروءة
+async function userOf(uid){
+  if(!users[uid]){const u=await getDoc(doc(db,'users',uid));if(u.exists())users[uid]=u.data();}
+  return users[uid];
+}
+const nameOf=uid=>uid===me.uid?'أنت':users[uid]?.name||'عضو';
 // كل نص جاي من مستخدم لازم يعدي على esc قبل ما يدخل innerHTML
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // روابط الملفات المقبولة: تخزين Firebase فقط
@@ -884,6 +944,8 @@ const summary=m=>m.disappearAt?HIDDEN:m.type==='image'?'📷 صورة':m.type===
 let me=null,chatId=null,otherUser=null,msgUnsub=null,cvUnsub=null;
 let allCvs=[],pendImg=null,toastT=null;
 let replyTo=null,ctxMsgId=null,ctxMsgData=null;
+let chatData={},groupDraft=[];
+const others=()=>(chatData.members||[]).filter(u=>u!==me.uid);
 let mediaRecorder=null,audioChunks=[],voiceTimer=null,voiceSecs=0;
 let disappearSecs=0,pinnedMsgId=null,pinnedMsgText='';
 let typingTimeout=null,isTyping=false,typingUnsub=null;
@@ -1070,6 +1132,8 @@ function stopSession(){
   if(notifUnsub){notifUnsub();notifUnsub=null;}
   if(chatId)closeChat();
   allCvs=[];window._msgs={};
+  Object.keys(users).forEach(k=>delete users[k]);
+  ['group-modal','chat-modal','ask-modal'].forEach(closeModal);
   document.getElementById('contacts').innerHTML='';
   document.getElementById('msgs').innerHTML='';
 }
@@ -1107,9 +1171,13 @@ function loadCvs(){
   cvUnsub=onSnapshot(q,async snap=>{
     const cvs=[];
     for(const d of snap.docs){
-      const data=d.data(),oid=data.members.find(m=>m!==me.uid);
-      const ud=await getDoc(doc(db,'users',oid));
-      if(ud.exists())cvs.push({id:d.id,...data,ou:ud.data()});
+      const data=d.data();
+      if(data.type==='group'){cvs.push({id:d.id,...data,ou:{uid:d.id,name:data.name,email:'',group:true}});}
+      else{
+        const ou=await userOf(data.members.find(m=>m!==me.uid));
+        if(ou)cvs.push({id:d.id,...data,ou});
+      }
+      fetchDelivered(d.id,data);
     }
     cvs.sort((a,b)=>(b.lastTime?.seconds||0)-(a.lastTime?.seconds||0));
     allCvs=cvs;renderCvs(cvs);
@@ -1125,10 +1193,10 @@ function renderCvs(cvs){
     const unread=c.unreadCount?.[me.uid]||0;
     const hasUnread=unread>0&&chatId!==c.id;
     return`<div class="ci ${chatId===c.id?'active':''}" data-cid="${esc(c.id)}" data-uid="${esc(u.uid)}">
-      <div class="ci-av" style="background:${color}22;border:2px solid ${color}44;color:${color}">${esc(gl(u.name))}<div class="ci-dot"></div></div>
+      <div class="ci-av" style="background:${color}22;border:2px solid ${color}44;color:${color}">${u.group?'👥':esc(gl(u.name))}<div class="ci-dot"></div></div>
       <div class="ci-info">
         <div class="ci-name" style="${hasUnread?'color:#fff;font-weight:900':''}">${esc(u.name)}</div>
-        <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${esc(c.lastMsg||'ابدأ المحادثة...')}</div>
+        <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${esc(c.hiddenPreview?.[me.uid]&&c.hiddenPreview[me.uid]===c.lastTime?.toMillis()?'':c.lastMsg||'ابدأ المحادثة...')}</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
         <div class="ci-time">${time}</div>
@@ -1165,25 +1233,52 @@ function stopChatListeners(){
   clearTimeout(expiryT);shownMsgs=[];
 }
 
+function messagesQuery(cid,cv,n){
+  // في المجموعة كل واحد بيشوف من وقت ما انضم (والقواعد بتفرض ده)
+  const since=isGroupId(cid)?[where('time','>=',cv.joinedAt[me.uid])]:[];
+  return query(collection(db,'conversations',cid,'messages'),...since,orderBy('time','asc'),limitToLast(n));
+}
+function setHeader(name,sub,color,letter){
+  document.getElementById('ch-av-l').textContent=letter;
+  const chav=document.getElementById('ch-av');
+  chav.style.background=`${color}22`;chav.style.border=`2px solid ${color}55`;chav.style.color=color;
+  document.getElementById('ch-nm').textContent=name;
+  document.getElementById('ch-st').textContent=sub;
+}
+async function showGroupHeader(cid){
+  await Promise.all(chatData.members.map(userOf));
+  if(cid!==chatId)return;
+  otherUser={uid:cid,name:chatData.name,group:true};
+  setHeader(chatData.name,chatData.members.map(nameOf).join('، '),gc(cid.slice(2)),'👥');
+  showMsgs();
+}
+// المحادثة اتمسحت أو خرجت من المجموعة وهي مفتوحة
+function chatGone(cid){
+  if(cid!==chatId)return;
+  closeModal('chat-modal');goBack();showNotif('المحادثة دي ما بقتش متاحة','info');
+}
+
 window.openChat=async(cid,oid)=>{
-  const seq=++openSeq;
+  const seq=++openSeq,group=isGroupId(cid);
   if(cid!==chatId)resetComposer();
   stopChatListeners();
-  chatId=cid;otherUser=null;window._msgs={};
+  chatId=cid;otherUser=null;window._msgs={};chatData={};
   // ما نسيبش إعدادات المحادثة اللي قبلها لحد ما الجديدة تتحمل
   const known=allCvs.find(c=>c.id===cid);
   disappearSecs=known?.disappearAfter||0;pinnedMsgId=known?.pinnedMsgId||null;pinnedMsgText=known?.pinnedMsgText||'';
   updateDisappearBtn();renderPinned();
   document.getElementById('msgs').innerHTML='';
-  const ud=await getDoc(doc(db,'users',oid));
-  if(seq!==openSeq||!ud.exists())return; // المستخدم فتح محادثة تانية في الأثناء
-  otherUser=ud.data();
-  const color=gc(oid);
-  document.getElementById('ch-av-l').textContent=gl(otherUser.name);
-  const chav=document.getElementById('ch-av');
-  chav.style.background=`${color}22`;chav.style.border=`2px solid ${color}55`;chav.style.color=color;
-  document.getElementById('ch-nm').textContent=otherUser.name;
-  document.getElementById('ch-st').textContent=otherUser.email;
+  document.getElementById('typing-bar').textContent='';
+  let cv,other;
+  try{
+    cv=(await getDoc(doc(db,'conversations',cid))).data();
+    if(!group)other=await userOf(oid);
+  }catch(e){console.warn('open',e.code||e.name);}
+  if(seq!==openSeq)return; // المستخدم فتح محادثة تانية في الأثناء
+  if(!cv||(!group&&!other)){chatId=null;return;}
+  chatData=cv;
+  if(group){await showGroupHeader(cid);if(seq!==openSeq)return;}
+  else{otherUser=other;setHeader(other.name,other.email,gc(oid),gl(other.name));}
   document.getElementById('empty').style.display='none';
   const ac=document.getElementById('active-chat');
   ac.style.display='flex';
@@ -1193,36 +1288,62 @@ window.openChat=async(cid,oid)=>{
     if(!history.state?.chat)history.pushState({chat:true},'');
   }
 
-  // إعدادات المحادثة لحظياً: الاختفاء والتثبيت وعداد غير المقروء
+  // إعدادات المحادثة لحظياً: الأعضاء والاختفاء والتثبيت وعداد غير المقروء
   chatUnsub=onSnapshot(doc(db,'conversations',cid),snap=>{
-    const cv=snap.data()||{};
-    disappearSecs=cv.disappearAfter||0;updateDisappearBtn();
-    pinnedMsgId=cv.pinnedMsgId||null;pinnedMsgText=cv.pinnedMsgText||'';renderPinned();
-    clearUnread(cid,cv);
-  });
+    const next=snap.data();
+    if(!next||!next.members.includes(me.uid)){chatGone(cid);return;}
+    const changed=group&&(next.name!==chatData.name||next.members.join()!==chatData.members.join());
+    chatData=next;
+    if(changed)showGroupHeader(cid);
+    disappearSecs=next.disappearAfter||0;updateDisappearBtn();
+    pinnedMsgId=next.pinnedMsgId||null;pinnedMsgText=next.pinnedMsgText||'';renderPinned();
+    clearUnread(cid,next);
+  },()=>chatGone(cid));
 
   // typing listener
-  typingUnsub=onSnapshot(doc(db,'conversations',cid,'typing',oid),snap=>{
-    document.getElementById('typing-bar').textContent=snap.data()?.isTyping?`${otherUser.name} يكتب...`:'';
-  });
+  const bar=document.getElementById('typing-bar');
+  typingUnsub=group
+    ?onSnapshot(collection(db,'conversations',cid,'typing'),snap=>{
+        const who=snap.docs.filter(d=>d.id!==me.uid&&d.data().isTyping).map(d=>nameOf(d.id));
+        bar.textContent=who.length?`${who.join('، ')} يكتب...`:'';
+      },()=>{})
+    :onSnapshot(doc(db,'conversations',cid,'typing',oid),snap=>{
+        bar.textContent=snap.data()?.isTyping?`${otherUser.name} يكتب...`:'';
+      },()=>{});
 
   let lastId=null;
-  const q=query(collection(db,'conversations',cid,'messages'),orderBy('time','asc'),limitToLast(100));
-  msgUnsub=onSnapshot(q,snap=>{
+  msgUnsub=onSnapshot(messagesQuery(cid,cv,100),snap=>{
     const msgs=snap.docs.map(d=>({id:d.id,...d.data()}));
     const last=msgs[msgs.length-1];
     if(lastId&&last&&last.id!==lastId&&last.senderId!==me.uid&&snap.docChanges().some(c=>c.type==='added'&&c.doc.id===last.id))
-      toast(otherUser.name,summary(last),gc(otherUser.uid));
+      toast(group?`${nameOf(last.senderId)} - ${chatData.name}`:otherUser.name,summary(last),gc(last.senderId));
     lastId=last?last.id:null;
     shownMsgs=msgs;
     showMsgs();
+    markDelivered(cid,msgs);
     markRead();
-  });
+  },()=>{});
 };
 
 function clearUnread(cid,cv){
   if(!document.hidden&&cv.unreadCount?.[me.uid]>0)
     updateDoc(doc(db,'conversations',cid),{[`unreadCount.${me.uid}`]:0}).catch(()=>{});
+}
+// "وصلت": التطبيق استلم الرسالة، حتى لو المحادثة مش مفتوحة
+function markDelivered(cid,msgs){
+  msgs.filter(m=>m.senderId!==me.uid&&m.time&&!m.deliveredTo?.includes(me.uid)&&!m.readBy?.includes(me.uid)&&!expired(m)).forEach(m=>{
+    updateDoc(doc(db,'conversations',cid,'messages',m.id),{deliveredTo:arrayUnion(me.uid)}).catch(()=>{});
+  });
+}
+const deliveredSeen={};
+async function fetchDelivered(cid,cv){
+  const unread=cv.unreadCount?.[me.uid]||0,key=`${unread}:${cv.lastTime?.toMillis?.()}`;
+  if(!unread||deliveredSeen[cid]===key)return;
+  deliveredSeen[cid]=key;
+  try{
+    const snap=await getDocs(messagesQuery(cid,cv,Math.min(unread,100)));
+    markDelivered(cid,snap.docs.map(d=>({id:d.id,...d.data()})));
+  }catch(e){delete deliveredSeen[cid];}
 }
 // "اتقرت" بس لو التطبيق قدامك فعلاً
 function markRead(){
@@ -1241,7 +1362,10 @@ document.addEventListener('visibilitychange',async()=>{
 // يعرض الرسائل ويخفي المنتهية في وقتها (الحذف الفعلي من السيرفر)
 function showMsgs(){
   clearTimeout(expiryT);
-  renderMsgs(shownMsgs.filter(m=>!expired(m)));
+  const visible=shownMsgs.filter(m=>!expired(m)&&!m.hiddenFor?.includes(me.uid));
+  renderMsgs(visible);
+  // رسالة مثبتة حذفتها "عندي بس" ما تفضلش ظاهرة في شريط التثبيت
+  if(pinnedMsgId&&shownMsgs.some(m=>m.id===pinnedMsgId&&m.hiddenFor?.includes(me.uid)))document.getElementById('pinned-bar').classList.remove('show');
   const next=Math.min(...shownMsgs.filter(m=>m.expireAt&&!expired(m)).map(m=>m.expireAt.toMillis()));
   if(isFinite(next))expiryT=setTimeout(showMsgs,Math.min(next-Date.now()+100,2**31-1));
 }
@@ -1251,23 +1375,34 @@ function renderMsgs(msgs){
   const wrap=document.getElementById('msgs');
   setupCtxMsgData(msgs);
   if(!msgs.length){wrap.innerHTML='<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">ابدأ المحادثة! 👋</div>';return;}
-  wrap.innerHTML=msgs.map((m,i)=>{
-    if(m.deleted)return`<div class="mrow ${m.senderId===me.uid?'me':'them'}" style="animation-delay:${i*.01}s">
-      <div style="font-size:12px;color:var(--muted);font-style:italic;padding:4px 10px">🚫 تم حذف هذه الرسالة</div></div>`;
+  // لو بتقرا رسائل قديمة، تحديث العلامات ما يرجعكش لآخر المحادثة
+  const oldTop=wrap.scrollTop,nearEnd=wrap.scrollHeight-oldTop-wrap.clientHeight<120;
+  const shown=new Set([...wrap.querySelectorAll('.mrow[data-id]')].map(r=>r.dataset.id));
+  const last=msgs[msgs.length-1],sentNow=shown.size&&!shown.has(last.id)&&last.senderId===me.uid;
+  let day='';
+  wrap.innerHTML=msgs.map(m=>{
+    const date=m.time?m.time.toDate():new Date();
+    let sep='';
+    if(date.toDateString()!==day){day=date.toDateString();sep=`<div class="day-sep">${dayLabel(date)}</div>`;}
+    const fresh=shown.size&&!shown.has(m.id)?' new':'';
+    if(m.deleted)return sep+`<div class="mrow ${m.senderId===me.uid?'me':'them'}" data-id="${esc(m.id)}">
+      <div data-msg="${esc(m.id)}" oncontextmenu="showCtx(event,this.dataset.msg)" ontouchstart="touchCtx(event,this.dataset.msg)" style="font-size:12px;color:var(--muted);font-style:italic;padding:4px 10px">🚫 تم حذف هذه الرسالة</div></div>`;
 
-    const isMe=m.senderId===me.uid,time=m.time?fmt(m.time.toDate()):'';
-    const color=isMe?gc(me.uid):gc(otherUser?.uid||'x');
-    const letter=isMe?gl(me.displayName||me.email):gl(otherUser?.name);
+    const isMe=m.senderId===me.uid,time=fmtClock(date);
+    const color=gc(m.senderId);
+    const letter=isMe?gl(me.displayName||me.email):gl(users[m.senderId]?.name);
+    const who=!isMe&&otherUser?.group?`<div class="sender" style="color:${color}">${esc(nameOf(m.senderId))}</div>`:'';
     const av=`<div class="mav" style="background:${color}22;color:${color}">${esc(letter)}</div>`;
     const id=esc(m.id),mb=`id="msg-${id}" data-msg="${id}" oncontextmenu="showCtx(event,this.dataset.msg)" ontouchstart="touchCtx(event,this.dataset.msg)"`;
 
-    // ticks
+    // ✓ اترسلت · ✓✓ باهتين وصلت · ✓✓ واضحين اتقرت
     let tickHtml='';
     if(isMe){
-      const isRead=m.readBy&&m.readBy.includes(otherUser?.uid);
-      tickHtml=isRead
-        ?`<span class="tick-read">✓✓</span>`
-        :`<span class="tick-sent">✓</span>`;
+      // في المجموعة العلامة تتغير لما كل الأعضاء (الموجودين وقت الإرسال) يستلموا أو يقروا
+      const to=others().filter(u=>!otherUser?.group||!m.time||chatData.joinedAt?.[u]?.toMillis()<=m.time.toMillis());
+      const all=f=>to.length>0&&to.every(f);
+      const st=all(u=>m.readBy?.includes(u))?'read':all(u=>m.deliveredTo?.includes(u)||m.readBy?.includes(u))?'delivered':m.time?'sent':'pending';
+      tickHtml=tick(st);
     }
 
     // disappear badge
@@ -1277,7 +1412,7 @@ function renderMsgs(msgs){
       if(left>0)disapHtml=`<span class="disappear-badge">⏱️${fmtSecs(left)}</span>`;
     }
 
-        const te=`<span class="msg-meta">&nbsp;&nbsp;<span style="unicode-bidi:plaintext;direction:ltr;display:inline-block">${time}</span>${tickHtml}</span>`;
+        const te=`<span class="msg-meta">${disapHtml}<span style="unicode-bidi:plaintext">${time}</span>${tickHtml}</span>`;
     // reply ref
     let replyHtml='';
     if(m.replyTo){
@@ -1296,13 +1431,13 @@ function renderMsgs(msgs){
 
     let bubble='';
     if(m.type==='image'){
-      bubble=`<div class="mb mimg-b" ${mb}>${replyHtml}<img class="mimg" src="${esc(safeUrl(m.imageUrl))}" data-act="zoom" loading="lazy"/>${te}</div>`;
+      bubble=`<div class="mb mimg-b" ${mb}>${who}${replyHtml}<img class="mimg" src="${esc(safeUrl(m.imageUrl))}" data-act="zoom" loading="lazy"/>${te}</div>`;
     }else if(m.type==='file'){
       const ext=m.fileName?.split('.').pop().toLowerCase()||'';
       const icons={pdf:'📄',doc:'📝',docx:'📝',xls:'📊',xlsx:'📊',zip:'🗜️',rar:'🗜️',mp4:'🎬',mp3:'🎵',txt:'📃'};
       const ico=icons[ext]||'📎';
       bubble=`<div class="mb" ${mb}>
-        ${replyHtml}
+        ${who}${replyHtml}
         <div class="file-msg">
           <div class="file-icon">${ico}</div>
           <div class="file-info">
@@ -1313,7 +1448,7 @@ function renderMsgs(msgs){
         </div>${te}</div>`;
   }else if(m.type==='audio'){
       bubble=`<div class="mb audio-bubble" ${mb}>
-        ${replyHtml}
+        ${who}${replyHtml}
         <div class="audio-msg">
           <button class="audio-play" data-act="play" data-target="${id}">▶</button>
           <div style="flex:1;display:flex;flex-direction:column;gap:2px">
@@ -1325,10 +1460,11 @@ function renderMsgs(msgs){
           </div>
         </div></div>`;
     }else{
-      bubble=`<div class="mb" ${mb}>${replyHtml}${esc(m.text)}${te}</div>`;
+      const big=/^(?:\p{Extended_Pictographic}|\uFE0F|\u200D){1,8}$/u.test(m.text||'')?' big':'';
+      bubble=`<div class="mb" ${mb}>${who}${replyHtml}<div class="mtext${big}" dir="auto">${esc(m.text)}</div>${te}</div>`;
     }
 
-    return`<div class="mrow ${isMe?'me':'them'}" style="animation-delay:${i*.01}s" data-id="${id}">
+    return sep+`<div class="mrow ${isMe?'me':'them'}${fresh}" data-id="${id}">
       ${!isMe?av:''}
       <div style="display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};flex:1;min-width:0;position:relative;">
         <div class="hover-reacts">
@@ -1342,7 +1478,7 @@ function renderMsgs(msgs){
       </div>
     </div>`;
   }).join('');
-  wrap.scrollTop=wrap.scrollHeight;
+  wrap.scrollTop=nearEnd||sentNow||!shown.size?wrap.scrollHeight:oldTop;
 }
 // أزرار الرسائل: البيانات بتتقري من الرسالة نفسها، مش مكتوبة جوه كود في الصفحة
 document.getElementById('msgs').addEventListener('click',e=>{
@@ -1393,6 +1529,7 @@ window.showCtx=(e,msgId)=>{
   const menu=document.getElementById('ctx-menu');
   menu.style.top=Math.min(e.clientY,window.innerHeight-200)+'px';
   menu.style.left=Math.min(e.clientX,window.innerWidth-180)+'px';
+  menu.querySelectorAll('.live-only').forEach(i=>i.style.display=ctxMsgData?.deleted?'none':'');
   menu.classList.add('show');
 };
 window.touchCtx=(e,msgId)=>{
@@ -1407,7 +1544,7 @@ document.addEventListener('click',e=>{
 window.ctxReply=()=>{
   document.getElementById('ctx-menu').classList.remove('show');
   if(!ctxMsgData)return;
-  replyTo={id:ctxMsgId,text:summary(ctxMsgData),senderName:ctxMsgData.senderId===me.uid?'أنت':otherUser.name};
+  replyTo={id:ctxMsgId,text:summary(ctxMsgData),senderName:nameOf(ctxMsgData.senderId)};
   document.getElementById('reply-name').textContent=replyTo.senderName;
   document.getElementById('reply-text').textContent=replyTo.text;
   document.getElementById('reply-bar').classList.add('show');
@@ -1447,16 +1584,151 @@ window.ctxPin=async()=>{
 
 window.ctxDelete=async()=>{
   document.getElementById('ctx-menu').classList.remove('show');
-  if(!ctxMsgId||!chatId)return;
-  if(ctxMsgData?.senderId!==me.uid){showNotif('يمكنك حذف رسائلك فقط','error');return;}
-  const cid=chatId,id=ctxMsgId,batch=writeBatch(db);
-  batch.update(doc(db,'conversations',cid,'messages',id),{deleted:true,text:'',imageUrl:'',audioUrl:'',fileUrl:'',fileName:'',replyTo:deleteField()});
-  // النص ما يفضلش ظاهر في قائمة المحادثات ولا في التثبيت
-  const cv={};
-  if(shownMsgs[shownMsgs.length-1]?.id===id)cv.lastMsg='🚫 تم حذف رسالة';
-  if(pinnedMsgId===id){cv.pinnedMsgId=null;cv.pinnedMsgText='';}
+  if(!ctxMsgId||!chatId||!ctxMsgData)return;
+  const cid=chatId,id=ctxMsgId,m=ctxMsgData;
+  const options=[{label:'حذف عندي بس',value:'me'}];
+  if(m.senderId===me.uid&&!m.deleted)options.push({label:'حذف عند الجميع (تراجع عن الإرسال)',value:'all',danger:true});
+  const choice=await ask('حذف الرسالة','',options);
+  if(!choice)return;
+  const msgRef=doc(db,'conversations',cid,'messages',id),batch=writeBatch(db),cv={};
+  const isLast=shownMsgs[shownMsgs.length-1]?.id===id;
+  if(choice==='me'){
+    batch.update(msgRef,{hiddenFor:arrayUnion(me.uid)});
+    const at=allCvs.find(c=>c.id===cid)?.lastTime||chatData.lastTime;
+    if(isLast&&at)cv[`hiddenPreview.${me.uid}`]=at.toMillis();
+  }else{
+    batch.update(msgRef,{deleted:true,text:'',imageUrl:'',audioUrl:'',fileUrl:'',fileName:'',replyTo:deleteField()});
+    // النص ما يفضلش ظاهر في قائمة المحادثات ولا في التثبيت
+    if(isLast)cv.lastMsg='🚫 تم حذف رسالة';
+    if(pinnedMsgId===id){cv.pinnedMsgId=null;cv.pinnedMsgText='';}
+  }
   if(Object.keys(cv).length)batch.update(doc(db,'conversations',cid),cv);
   await batch.commit().catch(()=>showNotif('تعذر الحذف','error'));
+};
+
+// ─── نافذة اختيار/تأكيد (بدل confirm بتاع المتصفح) ─────────
+let askDone=null;
+function ask(title,text,options){
+  askDone?.(null);
+  document.getElementById('ask-title').textContent=title;
+  document.getElementById('ask-text').textContent=text;
+  const box=document.getElementById('ask-btns');box.innerHTML='';
+  return new Promise(resolve=>{
+    askDone=v=>{askDone=null;closeModal('ask-modal');resolve(v);};
+    [...options,{label:'إلغاء',value:null}].forEach(o=>{
+      const b=document.createElement('button');
+      b.className='wide-btn'+(o.danger?' danger':'');b.textContent=o.label;b.dataset.v=o.value||'';
+      b.onclick=e=>{e.stopPropagation();askDone?.(o.value);};
+      box.appendChild(b);
+    });
+    document.getElementById('ask-modal').classList.add('show');
+  });
+}
+window.closeModal=id=>document.getElementById(id).classList.remove('show');
+
+// ─── خيارات المحادثة ومعلومات المجموعة ─────────────────────
+function modalError(id,text){const e=document.getElementById(id);e.textContent=text;e.style.display=text?'block':'none';}
+async function findUser(email){
+  const snap=await getDocs(query(collection(db,'users'),where('email','==',email),limit(1)));
+  return snap.empty?null:snap.docs[0].data();
+}
+const button=(label,act,danger)=>`<button class="wide-btn${danger?' danger':''}" data-cm="${act}">${label}</button>`;
+window.openChatMenu=()=>{
+  if(!chatId||!otherUser)return;
+  modalError('cm-err','');
+  const body=document.getElementById('cm-body'),group=otherUser.group,admin=group&&chatData.admin===me.uid;
+  document.getElementById('cm-title').textContent=group?`👥 ${chatData.name}`:otherUser.name;
+  let html='';
+  if(group){
+    html+=chatData.members.map(u=>`<div class="row-item"><span>${esc(nameOf(u))}${u===chatData.admin?' (المشرف)':''}</span>${admin&&u!==me.uid?`<button data-cm="remove" data-id="${esc(u)}">إزالة</button>`:''}</div>`).join('');
+    if(admin)html+=`<input type="email" id="cm-email" placeholder="بريد عضو جديد" style="margin-top:10px"/>${button('+ إضافة عضو','add')}
+      <input type="text" id="cm-name" maxlength="60" value="${esc(chatData.name)}" style="margin-top:10px"/>${button('حفظ الاسم','rename')}`;
+    html+=button('🚪 الخروج من المجموعة','leave',true);
+    if(admin)html+=button('🗑️ حذف المجموعة للجميع','delete',true);
+  }else html+=button('🗑️ حذف المحادثة عند الطرفين','delete',true);
+  body.innerHTML=html;
+  document.getElementById('chat-modal').classList.add('show');
+};
+
+async function deleteWholeChat(cid){
+  showNotif('جاري الحذف...','info');
+  try{
+    await httpsCallable(functions,'deleteConversation')({chatId:cid});
+    if(chatId===cid)goBack();
+  }catch(e){console.warn('delete chat',e.code);showNotif('تعذر حذف المحادثة','error');}
+}
+
+document.getElementById('cm-body').addEventListener('click',async e=>{
+  const el=e.target.closest('[data-cm]');
+  if(!el||!chatId)return;
+  const act=el.dataset.cm,cid=chatId,cvRef=doc(db,'conversations',cid),group=otherUser.group;
+  modalError('cm-err','');
+  try{
+    if(act==='delete'){
+      closeModal('chat-modal');
+      const text=group?'كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.':'كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.';
+      if(await ask(group?'حذف المجموعة؟':'حذف المحادثة؟',text,[{label:'حذف نهائي',value:'yes',danger:true}]))await deleteWholeChat(cid);
+    }else if(act==='leave'){
+      closeModal('chat-modal');
+      if(!await ask('الخروج من المجموعة؟','مش هتشوف رسائلها بعد كده.',[{label:'خروج',value:'yes',danger:true}]))return;
+      const stay=others();
+      if(!stay.length){await deleteWholeChat(cid);return;}
+      const change={members:arrayRemove(me.uid)};
+      if(chatData.admin===me.uid)change.admin=stay[0];
+      stopChatListeners();
+      await updateDoc(cvRef,change);
+      if(chatId===cid)goBack();
+    }else if(act==='remove'){
+      await updateDoc(cvRef,{members:arrayRemove(el.dataset.id),[`joinedAt.${el.dataset.id}`]:deleteField()});
+      el.closest('.row-item').remove();
+    }else if(act==='add'){
+      const u=await findUser(document.getElementById('cm-email').value.trim().toLowerCase());
+      if(!u)return modalError('cm-err','مش لاقي المستخدم ده');
+      if(chatData.members.includes(u.uid))return modalError('cm-err','موجود في المجموعة بالفعل');
+      if(chatData.members.length>=50)return modalError('cm-err','أقصى عدد 50 عضو');
+      users[u.uid]=u;
+      await updateDoc(cvRef,{members:arrayUnion(u.uid),[`joinedAt.${u.uid}`]:serverTimestamp()});
+      closeModal('chat-modal');showNotif(`اتضاف ${u.name}`,'info');
+    }else if(act==='rename'){
+      const name=document.getElementById('cm-name').value.trim();
+      if(!name)return modalError('cm-err','اكتب اسم المجموعة');
+      await updateDoc(cvRef,{name});
+      closeModal('chat-modal');
+    }
+  }catch(err){console.warn('group',err.code||err.name);modalError('cm-err','تعذر تنفيذ الطلب');}
+});
+
+// ─── مجموعة جديدة ──────────────────────────────────────────
+function renderDraft(){
+  document.getElementById('g-list').innerHTML=groupDraft.map(u=>`<div class="row-item"><span>${esc(u.name)}</span><button onclick="dropFromNewGroup('${esc(u.uid)}')">إزالة</button></div>`).join('');
+}
+window.openNewGroup=()=>{
+  groupDraft=[];renderDraft();modalError('g-err','');
+  document.getElementById('g-name').value='';document.getElementById('g-email').value='';
+  document.getElementById('group-modal').classList.add('show');
+};
+window.dropFromNewGroup=uid=>{groupDraft=groupDraft.filter(u=>u.uid!==uid);renderDraft();};
+window.addToNewGroup=async()=>{
+  const inp=document.getElementById('g-email'),email=inp.value.trim().toLowerCase();
+  modalError('g-err','');
+  if(!email)return modalError('g-err','اكتب بريد العضو');
+  if(email===me.email.toLowerCase())return modalError('g-err','انت مضاف تلقائياً');
+  const u=await findUser(email);
+  if(!u)return modalError('g-err','مش لاقي المستخدم ده');
+  if(!groupDraft.some(x=>x.uid===u.uid)&&groupDraft.length<49){groupDraft.push(u);users[u.uid]=u;renderDraft();}
+  inp.value='';
+};
+window.createGroup=async()=>{
+  const name=document.getElementById('g-name').value.trim();
+  if(!name)return modalError('g-err','اكتب اسم المجموعة');
+  if(!groupDraft.length)return modalError('g-err','ضيف عضو واحد على الأقل');
+  const cid='g-'+Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
+  const members=[me.uid,...groupDraft.map(u=>u.uid)],joinedAt={};
+  members.forEach(u=>joinedAt[u]=serverTimestamp());
+  try{
+    await setDoc(doc(db,'conversations',cid),{type:'group',name,admin:me.uid,members,joinedAt,lastMsg:'',lastTime:serverTimestamp()});
+  }catch(e){console.warn('new group',e.code);return modalError('g-err','تعذر إنشاء المجموعة');}
+  closeModal('group-modal');openChat(cid,cid);
 };
 
 // ─── PIN ───────────────────────────────────────────────────
@@ -1532,7 +1804,8 @@ function updateDisappearBtn(){
 // ─── SEND ──────────────────────────────────────────────────
 // يثبّت المحادثة ووقت الاختفاء والرد لحظة الإرسال: لو المستخدم فتح محادثة تانية والرفع شغال، الرسالة تروح مكانها الصح
 function target(){
-  return {cid:chatId,oid:otherUser.uid,secs:disappearSecs,reply:replyTo};
+  const group=!!otherUser.group;
+  return {cid:chatId,to:others(),sender:group?(me.displayName||me.email.split('@')[0]):'',secs:disappearSecs,reply:replyTo};
 }
 // الرسالة وعداد غير المقروء بيتكتبوا مرة واحدة (batch + increment) لكل الأنواع
 async function postMessage(to,fields,preview){
@@ -1544,7 +1817,9 @@ async function postMessage(to,fields,preview){
   }
   const batch=writeBatch(db),cv=doc(db,'conversations',to.cid);
   batch.set(doc(collection(cv,'messages')),msg);
-  batch.update(cv,{lastMsg:preview,lastTime:serverTimestamp(),[`unreadCount.${to.oid}`]:increment(1)});
+  const change={lastMsg:to.sender?cut(`${to.sender}: ${preview}`,220):preview,lastTime:serverTimestamp()};
+  to.to.forEach(u=>change[`unreadCount.${u}`]=increment(1));
+  batch.update(cv,change);
   await batch.commit();
 }
 
@@ -1579,7 +1854,8 @@ function upload(path,blob,failText,done){
     });
 }
 
-window.handleKey=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
+// على الموبايل زرار الإدخال بينزل سطر، والإرسال بزرار الإرسال
+window.handleKey=e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send();}};
 window.resize=el=>{
   // Use requestAnimationFrame to avoid layout thrashing on mobile
   requestAnimationFrame(()=>{
@@ -1721,7 +1997,7 @@ function closeChat(){
   openSeq++;
   resetComposer();
   stopChatListeners();
-  otherUser=null;
+  otherUser=null;chatData={};
   document.getElementById('sidebar').classList.remove('hidden');
   document.getElementById('chat-area').classList.remove('show');
   document.getElementById('active-chat').style.display='none';
@@ -1873,11 +2149,22 @@ function fmtSize(bytes){
 }
 
 // ─── TIME FORMAT ───────────────────────────────────────────
-function fmt(date){
-  const now=new Date(),diff=now-date;
-  if(diff<86400000)return date.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
-  if(diff<604800000)return['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][date.getDay()];
-  return date.toLocaleDateString('ar-EG');
+const DAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function daysAgo(date){return Math.round((new Date().setHours(0,0,0,0)-new Date(date).setHours(0,0,0,0))/86400000);}
+function dayLabel(date){
+  const n=daysAgo(date);
+  if(n<=0)return'اليوم';
+  if(n===1)return'أمس';
+  if(n<7)return DAYS[date.getDay()];
+  return date.toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'});
+}
+function fmtClock(date){return date.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});}
+function fmt(date){return daysAgo(date)<=0?fmtClock(date):dayLabel(date);}
+function tick(st){
+  const label={pending:'جاري الإرسال',sent:'اترسلت',delivered:'وصلت',read:'اتقرت'}[st];
+  if(st==='pending')return`<span class="tick-pending" title="${label}">🕓</span>`;
+  const path=st==='sent'?'M4 6l3 3 6-7':'M1 6l3 3 6-7M8 8.5l.5.5 7-7';
+  return`<span class="ticks tick-${st}" title="${label}" aria-label="${label}"><svg viewBox="0 0 17 11"><path d="${path}"/></svg></span>`;
 }
 </script>
 </body>

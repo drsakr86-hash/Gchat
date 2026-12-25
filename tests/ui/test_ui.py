@@ -81,6 +81,26 @@ def main():
         check('a late upload stays in the chat it was sent from', len(writes('conversations/bob_me/')) == 0 and writes('conversations/evil_me/')[-1]['type'] == 'file')
         check('a draft does not follow you into another chat', page.input_value('#txt') == '')
 
+        # Ticks: sent, delivered, read. Then the recipient side marks delivery for a chat that is not open.
+        page.evaluate('''() => { const F = window.__fake, T = ms => F.T(ms);
+          const M = 'conversations/bob_me/messages/', d = Date.now();
+          const mine = (i, extra) => ({senderId:'me', type:'text', text:'t'+i, time:T(d - 86400000 + i*1000), readBy:['me'], ...extra});
+          F.docs.set(M+'s', mine(1, {}));
+          F.docs.set(M+'d', mine(2, {deliveredTo:['bob']}));
+          F.docs.set(M+'r', mine(3, {readBy:['me','bob'], time:T(d)})); }''')
+        page.click('.ci[data-uid="bob"]')
+        page.wait_for_selector('[data-msg="r"]')
+        for key, state in (('s', 'sent'), ('d', 'delivered'), ('r', 'read')):
+            check(state + ' tick', page.locator(f'[data-msg="{key}"] .tick-{state}').count() == 1)
+        check('a date heading starts each day', page.locator('#msgs .day-sep').all_inner_texts() == ['أمس', 'اليوم'])
+        page.evaluate('''() => { const F = window.__fake;
+          F.docs.set('conversations/evil_me/messages/new', {senderId:'evil', type:'text', text:'hi', time:F.T(Date.now()), readBy:['evil']});
+          F.docs.set('conversations/evil_me', {...F.docs.get('conversations/evil_me'), lastTime:F.T(Date.now()), unreadCount:{me:1}});
+          F.poke(); }''')
+        page.wait_for_timeout(300)
+        got = page.evaluate("window.__fake.docs.get('conversations/evil_me/messages/new')")
+        check('a message in a chat that is not open is marked delivered, not read', got.get('deliveredTo') == ['me'] and got['readBy'] == ['evil'])
+
         page.evaluate('window.__fake.authCb(null)'); page.wait_for_timeout(200)
         check('signing out clears the chats and stops every listener', page.evaluate('window.__fake.subs.size') == 0 and page.inner_text('#msgs') == '' and page.inner_text('#contacts') == '')
         page.evaluate("window.__fake.authCb({uid:'u', email:'u@t', emailVerified:false})"); page.wait_for_timeout(100)

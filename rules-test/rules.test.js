@@ -91,6 +91,13 @@ test('forged or oversized messages are refused', async () => {
   ];
   for (const m of bad) await no(addDoc(collection(b, M), m));
 });
+test('the other side may only add their own delivery mark', async () => {
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: ['a'] }));
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: arrayUnion('a', 'b') }));
+  await ok(updateDoc(doc(b, M, 'm'), { deliveredTo: arrayUnion('b') }));
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: [] }));
+});
+
 test('the other side may only add their own read mark and reaction', async () => {
   await no(updateDoc(doc(b, M, 'm'), { 'reactions.a': '👍' }));
   await no(updateDoc(doc(b, M, 'm'), { readBy: ['b'] }));
@@ -122,4 +129,74 @@ test('the notification registry is closed to every client, the owner included', 
   }
   const { collectionGroup } = await import('firebase/firestore');
   await no(getDocs(collectionGroup(a, 'fcmTokens')));
+});
+
+// ─── Groups, "delete for me", whole-chat deletion ──────────
+const G = 'conversations/g-abcdefghij0123456789';
+const group = (extra = {}) => ({ type: 'group', name: 'n', admin: 'a', members: ['a', 'b'],
+  joinedAt: { a: serverTimestamp(), b: serverTimestamp() }, lastMsg: '', lastTime: serverTimestamp(), ...extra });
+const seedGroup = () => env.withSecurityRulesDisabled(async c => {
+  const d = c.firestore(), at = ms => Timestamp.fromMillis(ms);
+  await setDoc(doc(d, G), { type: 'group', name: 'n', admin: 'a', members: ['a', 'b'], joinedAt: { a: at(1000), b: at(5000) }, lastMsg: '' });
+  await setDoc(doc(d, G + '/messages/early'), { text: 'before b', senderId: 'a', type: 'text', time: at(2000), readBy: ['a'] });
+  await setDoc(doc(d, G + '/messages/late'), { text: 'after b', senderId: 'a', type: 'text', time: at(9000), readBy: ['a'] });
+});
+const since = (db, ms) => getDocs(query(collection(db, G + '/messages'), where('time', '>=', Timestamp.fromMillis(ms)), orderBy('time'), limit(100)));
+
+test('a group is created by its admin only, with a proper id and fields', async () => {
+  await ok(getDoc(doc(a, G)));
+  await ok(setDoc(doc(a, G), group()));
+  await no(setDoc(doc(a, 'conversations/a_zz'), group()));
+  await no(setDoc(doc(a, 'conversations/g-bbbbbbbbbbbb'), group({ admin: 'b' })));
+  await no(setDoc(doc(x, 'conversations/g-cccccccccccc'), group()));
+  await no(setDoc(doc(a, 'conversations/g-dddddddddddd'), group({ name: '' })));
+  await no(setDoc(doc(a, 'conversations/g-eeeeeeeeeeee'), group({ members: ['a', 'a'] })));
+  await no(updateDoc(doc(a, 'conversations/a_b'), { type: 'group', admin: 'a' }));
+});
+test('members see only what was sent since they joined; strangers nothing', async () => {
+  await seedGroup();
+  await ok(since(a, 1000)); await ok(since(b, 5000)); await ok(getDoc(doc(b, G + '/messages/late')));
+  await no(since(b, 1000)); await no(getDoc(doc(b, G + '/messages/early'))); await no(updateDoc(doc(b, G + '/messages/early'), { readBy: arrayUnion('b') }));
+  await no(since(x, 5000)); await no(getDoc(doc(x, G))); await no(addDoc(collection(x, G + '/messages'), msg('x')));
+});
+test('what a group member does every day works', async () => {
+  await seedGroup();
+  const batch = writeBatch(b);
+  batch.set(doc(collection(b, G + '/messages')), msg('b'));
+  batch.update(doc(b, G), { lastMsg: 'b: yo', lastTime: serverTimestamp(), 'unreadCount.a': increment(1) });
+  await ok(batch.commit());
+  await ok(updateDoc(doc(b, G + '/messages/late'), { deliveredTo: arrayUnion('b') }));
+  await ok(updateDoc(doc(b, G + '/messages/late'), { readBy: arrayUnion('b') }));
+  await ok(setDoc(doc(b, G + '/typing/b'), { isTyping: true })); await ok(getDocs(collection(a, G + '/typing')));
+});
+test('only the admin renames, adds and removes; a member may only leave', async () => {
+  await seedGroup();
+  await no(updateDoc(doc(b, G), { name: 'z' })); await no(updateDoc(doc(b, G), { admin: 'b' }));
+  await no(updateDoc(doc(b, G), { members: arrayUnion('x') })); await no(updateDoc(doc(b, G), { members: arrayRemove('a') }));
+  await no(updateDoc(doc(b, G), { 'joinedAt.b': Timestamp.fromMillis(0) }));
+  await ok(updateDoc(doc(a, G), { name: 'z' }));
+  await ok(updateDoc(doc(a, G), { members: arrayUnion('x'), 'joinedAt.x': serverTimestamp() }));
+  await ok(updateDoc(doc(a, G), { members: arrayRemove('x'), 'joinedAt.x': deleteField() }));
+  await ok(updateDoc(doc(b, G), { members: arrayRemove('b') }));
+  await no(getDoc(doc(b, G)));
+});
+test('a leaving admin must hand over to someone who stays', async () => {
+  await seedGroup();
+  await no(updateDoc(doc(a, G), { members: arrayRemove('a') }));
+  await no(updateDoc(doc(a, G), { members: arrayRemove('a'), admin: 'x' }));
+  await ok(updateDoc(doc(a, G), { members: arrayRemove('a'), admin: 'b' }));
+});
+test('delete for me: only your own mark and your own list preview', async () => {
+  await no(updateDoc(doc(b, M, 'm'), { hiddenFor: ['a'] }));
+  await ok(updateDoc(doc(b, M, 'm'), { hiddenFor: arrayUnion('b') }));
+  await no(updateDoc(doc(b, M, 'm'), { hiddenFor: [] }));
+  await ok(updateDoc(doc(b, 'conversations/a_b'), { 'hiddenPreview.b': 5 }));
+  await no(updateDoc(doc(b, 'conversations/a_b'), { 'hiddenPreview.a': 5 }));
+});
+test('no client deletes a chat or writes into one that is being deleted', async () => {
+  await seedGroup();
+  await no(deleteDoc(doc(a, 'conversations/a_b'))); await no(deleteDoc(doc(a, G)));
+  await no(updateDoc(doc(a, 'conversations/a_b'), { deleting: true }));
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'conversations/a_b'), { deleting: true }));
+  await no(addDoc(collection(b, M), msg('b')));
 });

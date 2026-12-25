@@ -45,13 +45,46 @@ service cloud.firestore {
           && ((m[0] < m[1] && chatId == m[0] + '_' + m[1]) || (m[1] < m[0] && chatId == m[1] + '_' + m[0]));
       }
 
+      // Groups have their own id shape ("g-…"), so they can never collide with a pair's chat.
+      function isGroup() { return chatId.matches('g-[A-Za-z0-9]{10,40}'); }
+      function validGroup(d) {
+        return d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.members is list && d.members.size() <= 50 && d.members.toSet().size() == d.members.size()
+          && d.admin is string && d.admin in d.members && d.joinedAt is map;
+      }
+      function touched() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      // "Delete for me" of the last message: each member hides only their own list preview.
+      function previewOk() {
+        return !touched().hasAny(['hiddenPreview'])
+          || request.resource.data.hiddenPreview.diff(resource.data.get('hiddenPreview', {})).affectedKeys().hasOnly([uid()]);
+      }
+      function chatFields() {
+        return ['lastMsg', 'lastTime', 'unreadCount', 'pinnedMsgId', 'pinnedMsgText', 'disappearAfter', 'hiddenPreview'];
+      }
+      // A member leaves: removes only themself. A leaving admin hands the group to someone who stays.
+      function leaving() {
+        return request.resource.data.members.toSet() == resource.data.members.toSet().difference([uid()].toSet())
+          && (resource.data.admin == uid()
+              ? touched().hasOnly(['members', 'admin']) && request.resource.data.admin in request.resource.data.members
+              : touched().hasOnly(['members']));
+      }
+
       // resource == null: "does this chat exist yet?" is asked before a new chat is created.
       allow read: if verified() && (resource == null || uid() in resource.data.members);
-      allow create: if verified() && uid() in request.resource.data.members && idMatches(request.resource.data.members)
-        && request.resource.data.keys().hasOnly(['members', 'lastMsg', 'lastTime']);
-      allow update: if verified() && uid() in resource.data.members
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['lastMsg', 'lastTime', 'unreadCount', 'pinnedMsgId', 'pinnedMsgText', 'disappearAfter']);
+      allow create: if verified() && uid() in request.resource.data.members
+        && (isGroup()
+            ? request.resource.data.keys().hasOnly(['type', 'name', 'admin', 'members', 'joinedAt', 'lastMsg', 'lastTime'])
+              && request.resource.data.type == 'group' && request.resource.data.admin == uid()
+              && validGroup(request.resource.data)
+            : idMatches(request.resource.data.members)
+              && request.resource.data.keys().hasOnly(['members', 'lastMsg', 'lastTime']));
+      allow update: if verified() && uid() in resource.data.members && previewOk()
+        && (touched().hasOnly(chatFields())
+            || (isGroup() && resource.data.admin == uid() && uid() in request.resource.data.members
+                && validGroup(request.resource.data)
+                && touched().hasOnly(['name', 'members', 'joinedAt']))
+            || (isGroup() && leaving()));
+      // Deleting a whole chat is done by the deleteChat Cloud Function only.
 
       match /messages/{messageId} {
         // A stored link must point into this chat's own folder in Storage.
@@ -65,12 +98,29 @@ service cloud.firestore {
             || (d.type == 'audio' && chatFile(d.audioUrl))
             || (d.type == 'file' && chatFile(d.fileUrl) && d.fileName is string && d.fileName.size() <= 300);
         }
+        // In a group you see what was sent since you joined.
+        function sinceJoin() {
+          return !isGroup()
+            || resource.data.time >= get(/databases/$(database)/documents/conversations/$(chatId)).data.joinedAt[uid()];
+        }
+        // "Delete for me": you may only add yourself to the message's hidden list.
+        function hiddenOk() {
+          return request.resource.data.get('hiddenFor', []).hasAll(resource.data.get('hiddenFor', []))
+            && request.resource.data.get('hiddenFor', []).toSet()
+                 .difference(resource.data.get('hiddenFor', []).toSet()).hasOnly([uid()]);
+        }
         function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
         // Read receipts: you may only add yourself.
         function readByOk() {
           return request.resource.data.get('readBy', []).hasAll(resource.data.get('readBy', []))
             && request.resource.data.get('readBy', []).toSet()
                  .difference(resource.data.get('readBy', []).toSet()).hasOnly([uid()]);
+        }
+        // Delivery receipts: the same, you may only add yourself.
+        function deliveredOk() {
+          return request.resource.data.get('deliveredTo', []).hasAll(resource.data.get('deliveredTo', []))
+            && request.resource.data.get('deliveredTo', []).toSet()
+                 .difference(resource.data.get('deliveredTo', []).toSet()).hasOnly([uid()]);
         }
         // Reactions: you may only set or remove your own.
         function reactionsOk() {
@@ -92,8 +142,9 @@ service cloud.firestore {
             && (!changed().hasAny(['replyTo']) || !('replyTo' in request.resource.data));
         }
 
-        allow read: if isMember();
+        allow read: if isMember() && sinceJoin();
         allow create: if isMember()
+          && get(/databases/$(database)/documents/conversations/$(chatId)).data.get('deleting', false) == false
           && request.resource.data.senderId == uid()
           && request.resource.data.time == request.time
           && request.resource.data.readBy == [uid()]
@@ -101,8 +152,8 @@ service cloud.firestore {
                'disappearAt', 'expireAt', 'imageUrl', 'audioUrl', 'duration', 'fileUrl', 'fileName', 'fileSize'])
           && validContent(request.resource.data)
           && (!('expireAt' in request.resource.data) || request.resource.data.expireAt is timestamp);
-        allow update: if isMember() && readByOk() && reactionsOk()
-          && (changed().hasOnly(['readBy', 'reactions']) || deletionOk());
+        allow update: if isMember() && sinceJoin() && readByOk() && deliveredOk() && hiddenOk() && reactionsOk()
+          && (changed().hasOnly(['readBy', 'deliveredTo', 'hiddenFor', 'reactions']) || deletionOk());
         allow delete: if isMember() && resource.data.senderId == uid();
       }
       match /typing/{userId} {

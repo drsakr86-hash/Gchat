@@ -2,6 +2,7 @@
 import test, { before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds as ok, assertFails as no } from '@firebase/rules-unit-testing';
+import { doc, setDoc } from 'firebase/firestore';
 import { ref, uploadBytes, uploadBytesResumable, getDownloadURL, getBytes, deleteObject, listAll } from 'firebase/storage';
 
 let env, a, b, x, anon;
@@ -9,7 +10,7 @@ const data = new Uint8Array([1, 2, 3]);
 const type = p => ({ contentType: p.endsWith('.jpg') ? 'image/jpeg' : p.endsWith('.webm') ? 'audio/webm;codecs=opus' : p.endsWith('.html') ? 'text/html' : p.endsWith('.svg') ? 'image/svg+xml' : 'application/pdf' });
 const as = (u, verified = true) => env.authenticatedContext(u, { email: u + '@t', email_verified: verified }).storage();
 before(async () => {
-  env = await initializeTestEnvironment({ projectId: 'demo-gchat', storage: { host: '127.0.0.1', port: 9199, rules: fs.readFileSync(new URL('../storage.rules', import.meta.url), 'utf8') } });
+  env = await initializeTestEnvironment({ projectId: 'demo-gchat', firestore: { host: '127.0.0.1', port: 8085 }, storage: { host: '127.0.0.1', port: 9199, rules: fs.readFileSync(new URL('../storage.rules', import.meta.url), 'utf8') } });
   [a, b, x] = ['a1', 'b2', 'x3'].map(u => as(u)); anon = env.unauthenticatedContext().storage();
 });
 after(() => env.cleanup());
@@ -48,4 +49,14 @@ test('wrong type, too big, or unconfirmed e-mail is refused', async () => {
   await no(uploadBytes(ref(a, 'chats/a1_b2/big.jpg'), new Uint8Array(10 * 1024 * 1024 + 1), type('.jpg')));
   await no(uploadBytes(ref(as('a1', false), 'chats/a1_b2/n.jpg'), data, type('.jpg')));
   await no(getBytes(ref(as('a1', false), 'chats/a1_b2/photo.jpg')));
+});
+
+test('group files belong to whoever is in the group right now', async () => {
+  const chat = 'g-abcdefghij0123456789';
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'conversations/' + chat), { type: 'group', members: ['a1', 'b2'] }));
+  await ok(uploadBytes(ref(a, `chats/${chat}/1.jpg`), data, type('.jpg')));
+  await ok(getBytes(ref(b, `chats/${chat}/1.jpg`)));
+  await no(getBytes(ref(x, `chats/${chat}/1.jpg`))); await no(uploadBytes(ref(x, `chats/${chat}/2.jpg`), data, type('.jpg')));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'conversations/' + chat), { type: 'group', members: ['a1'] }));
+  await no(getBytes(ref(b, `chats/${chat}/1.jpg`)));
 });
