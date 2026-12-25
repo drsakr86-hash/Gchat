@@ -14,6 +14,12 @@ export async function deleteChat({ db, bucket, uid, chatId }) {
   if (!Array.isArray(chat.members) || !chat.members.includes(uid)) throw new Refused('permission-denied');
   // Either side of a pair may delete it; a group only its admin (others leave instead).
   if (chat.type === 'group' && chat.admin !== uid) throw new Refused('permission-denied');
+  // Someone who was blocked cannot wipe the other person's copy.
+  if (chat.type !== 'group') {
+    const other = chat.members.find(m => m !== uid);
+    const theirs = other && (await db.doc(`settings/${other}`).get()).data();
+    if (theirs && Array.isArray(theirs.blocked) && theirs.blocked.includes(uid)) throw new Refused('permission-denied');
+  }
   const files = () => bucket.deleteFiles({ prefix: `chats/${chatId}/` });
   await ref.update({ deleting: true });   // the rules refuse new messages from here on
   await files();

@@ -10,6 +10,13 @@ service firebase.storage {
             : request.auth.uid in chatId.split('_'));
     }
     // The app only uploads new files and asks for their link. Nobody may list, replace or delete.
+    // Profile pictures: anyone signed in may see them, only the owner adds one.
+    match /avatars/{userId}/{name} {
+      allow get: if request.auth != null && request.auth.token.email_verified == true;
+      allow create: if request.auth != null && request.auth.token.email_verified == true && request.auth.uid == userId
+        && resource == null && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= 1024 * 1024;
+    }
     // Photos and voice messages.
     match /chats/{chatId}/{name} {
       allow get: if isMember(chatId);

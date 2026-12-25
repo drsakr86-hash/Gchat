@@ -21,3 +21,4 @@ jobs:
       - run: python tests/ui/test_ui.py
       - run: python tests/ui/test_push.py
       - run: python tests/ui/test_groups.py
+      - run: python tests/ui/test_social.py

@@ -8,7 +8,8 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
-import { recipients, deliver } from './notify.js';
+import { recipients, deliver, silenced } from './notify.js';
+import { forwardCopy } from './forward.js';
 import { messageFiles } from './cleanup.js';
 import { deleteChat, Refused } from './delete-chat.js';
 import { createRegistry, sessionFrom } from './registry.js';
@@ -27,6 +28,7 @@ const CALL = { maxInstances: 2, memory: '256MiB', cpu: 'gcf_gen1', timeoutSecond
 const registerLimit = createLimiter({ perKey: 10, total: 60 });
 const releaseLimit = createLimiter({ perKey: 10, total: 30 });
 const deleteLimit = createLimiter({ perKey: 10, total: 30 });
+const forwardLimit = createLimiter({ perKey: 20, total: 60 });
 const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
@@ -65,6 +67,19 @@ export const deleteConversation = onCall({ ...CALL, timeoutSeconds: 300 }, async
   }
 });
 
+// Forwarding a photo, voice note or file: copied here into the other chat's folder.
+export const forwardFile = onCall({ ...CALL, timeoutSeconds: 60 }, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!forwardLimit(req.auth.uid)) throw busy();
+  try {
+    return await forwardCopy({ db, bucket: getStorage().bucket(), uid: req.auth.uid, data: req.data });
+  } catch (e) {
+    if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
+    logger.error('forward failed', { code: e.code });   // no ids or names
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
 // Devices signed in before a password change (or of a disabled account) stop receiving.
 // null = could not be read: nothing is then sent to this user (old-list tokens included).
 async function sessionOf(uid) {
@@ -90,9 +105,12 @@ export const notifyNewMessage = onDocumentCreated(
 
     const [sender, ...users] = await db.getAll(...[msg.senderId, ...to].map(uid => db.doc(`users/${uid}`)));
     const senderName = chat.type === 'group' ? `${sender.get('name') || 'عضو'} - ${chat.name}` : sender.get('name');
+    const settings = await db.getAll(...to.map(uid => db.doc(`settings/${uid}`)));
     await Promise.all(users.map(async (user, i) => {
+      if (silenced(settings[i].data(), chatId)) return;
       const totals = await deliver({
         registry, uid: to[i], session: await sessionOf(to[i]), legacy: user.get('fcmTokens') || [], senderName, msg, chatId,
+        lang: settings[i].get('lang'),
         send: message => getMessaging().sendEachForMulticast(message),
         removeLegacy: dead => user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) })
       });

@@ -16,8 +16,8 @@ const steps = f => f.log.map(l => l[0]);
 test('a member deletes a pair chat: marked first, the chat document last', async () => {
   const f = fake({ members: ['a', 'b'] });
   assert.deepEqual(await deleteChat({ ...f, uid: 'b', chatId: 'a_b' }), { deleted: true });
-  assert.deepEqual(steps(f), ['doc', 'update', 'files', 'wipe', 'wipe', 'files', 'delete']);
-  assert.equal(f.log[2][1], 'chats/a_b/');
+  assert.deepEqual(steps(f), ['doc', 'doc', 'update', 'files', 'wipe', 'wipe', 'files', 'delete']);
+  assert.equal(f.log[3][1], 'chats/a_b/');
 });
 test('strangers and plain group members are refused and nothing is touched', async () => {
   for (const [chat, uid, chatId] of [[{ members: ['a', 'b'] }, 'x', 'a_b'],
