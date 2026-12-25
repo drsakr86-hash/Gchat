@@ -416,6 +416,8 @@ body.en .reply-bar-content{border-right:none;border-left:3px solid var(--accent)
 body.en .reply-ref{border-right:none;border-left:3px solid rgba(255,255,255,0.4)}
 body.en .logout-btn{left:auto!important;right:0!important}
 body.en .back-btn{transform:scaleX(-1)}
+#my-av-l:has(img){width:100%;height:100%}
+#my-av-l img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 @media(max-width:640px){body.en .sidebar{border:none}body.en .sidebar.hidden{transform:translateX(-100%)}}
 </style>
 </head>
@@ -1251,6 +1253,11 @@ async function healProfile(user){
   const r=doc(db,'users',user.uid),s=await getDoc(r);
   if(!s.exists())await setDoc(r,{uid:user.uid,name:cut(user.displayName||user.email.split('@')[0],60),email:user.email,createdAt:serverTimestamp()});
   else if(s.data().email!==user.email)await updateDoc(r,{email:user.email});
+  if(me?.uid===user.uid)showMyAvatar(s.data());
+}
+// صورتي في الدايرة اللي فوق، ولو مفيش صورة يفضل أول حرف
+function showMyAvatar(profile){
+  document.getElementById('my-av-l').innerHTML=avatar(profile,gl(me.displayName||me.email));
 }
 
 function stopSession(){
@@ -1450,7 +1457,12 @@ window.openChat=async(cid,oid)=>{
   if(group){await showGroupHeader(cid);if(seq!==openSeq)return;}
   else{
     // الصورة والنبذة ممكن يكونوا اتغيروا من آخر مرة
-    try{const fresh=(await getDoc(doc(db,'users',oid))).data();if(fresh)other=users[oid]=fresh;}catch(e){}
+    try{const fresh=(await getDoc(doc(db,'users',oid))).data();if(fresh){
+      other=users[oid]=fresh;
+      // صورة أو اسم اتغيروا يظهروا في القايمة كمان
+      const item=allCvs.find(c=>c.id===cid);
+      if(item){item.ou=fresh;renderCvs(allCvs);}
+    }}catch(e){}
     if(seq!==openSeq)return;
     otherUser=other;setHeader(other.name,other.email,gc(oid),gl(other.name),other.photo);
   }
@@ -2090,7 +2102,7 @@ window.saveProfile=async()=>{
   const change={about:document.getElementById('pf-about').value.trim().slice(0,140)};
   const write=async()=>{
     await updateDoc(doc(db,'users',me.uid),change);
-    delete users[me.uid];await userOf(me.uid);
+    delete users[me.uid];await userOf(me.uid);showMyAvatar(users[me.uid]);
     closeModal('profile-modal');showNotif(tr('اتحفظ'),'info');
   };
   const failed=e=>{console.warn('profile',e.code);modalError('pf-err',tr('تعذر الحفظ'));};
