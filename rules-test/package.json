@@ -2,6 +2,12 @@
   "name": "gchat-rules-test",
   "private": true,
   "type": "module",
-  "scripts": { "test": "cp ../firestore.rules ../storage.rules . && firebase emulators:exec --only firestore,storage --project demo-gchat \"node --test\"" },
-  "devDependencies": { "@firebase/rules-unit-testing": "^5.0.0", "firebase": "^12.0.0" }
+  "scripts": {
+    "test": "cp ../firestore.rules ../storage.rules . && firebase emulators:exec --only firestore,storage,auth --project demo-gchat \"node --test --test-reporter=tap\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0",
+    "firebase-admin": "^13.0.0"
+  }
 }

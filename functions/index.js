@@ -3,14 +3,65 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getAuth } from 'firebase-admin/auth';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
-import { recipients, buildPush, deadTokens } from './notify.js';
+import { recipients, deliver } from './notify.js';
 import { messageFiles } from './cleanup.js';
+import { createRegistry, sessionFrom } from './registry.js';
+import { BadRequest } from './device-auth.js';
+import { createLimiter } from './limiter.js';
 
 initializeApp();
 const db = getFirestore();
+const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+const registry = createRegistry({ db, project });
+
+// App Check is deliberately not enforced yet (decided after the migration).
+// Cost guard: two small instances (a fraction of a CPU, one request at a time each).
+const CALL = { maxInstances: 2, memory: '256MiB', cpu: 'gcf_gen1', timeoutSeconds: 30, enforceAppCheck: false };
+// Per instance and per minute. The address can be forged by a caller, so `total` is the real bound.
+const registerLimit = createLimiter({ perKey: 10, total: 60 });
+const releaseLimit = createLimiter({ perKey: 10, total: 30 });
+const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
+
+async function deviceCall(op, work) {
+  try {
+    const res = await work();
+    logger.info('device', { op, status: res.status });   // never tokens, keys, signatures or ids
+    return res;
+  } catch (e) {
+    if (e instanceof BadRequest) throw new HttpsError('invalid-argument', e.reason);
+    logger.error('device failed', { op, code: e.code });   // not e.message: it can quote input
+    throw new HttpsError('internal', 'failed');
+  }
+}
+
+export const registerDevice = onCall(CALL, req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!registerLimit(req.auth.uid)) throw busy();
+  return deviceCall('register', () => registry.register(req.auth.uid, req.auth.token.auth_time, req.data));
+});
+
+// No sign-in required: a sign-out made offline arrives later, signed with the device key.
+export const releaseDevice = onCall(CALL, req => {
+  if (!releaseLimit(req.rawRequest?.ip || 'unknown')) throw busy();
+  return deviceCall('release', () => registry.release(req.data));
+});
+
+// Devices signed in before a password change (or of a disabled account) stop receiving.
+// null = could not be read: nothing is then sent to this user (old-list tokens included).
+async function sessionOf(uid) {
+  try {
+    const user = await getAuth().getUser(uid);
+    return sessionFrom(user);
+  } catch (e) {
+    logger.warn('session check failed', { code: e.code });
+    return e.code === 'auth/user-not-found' ? { disabled: true, validSince: 0 } : null;
+  }
+}
 
 export const notifyNewMessage = onDocumentCreated(
   // maxInstances is a cost guard: a burst of messages waits in a queue instead of starting more servers.
@@ -24,13 +75,13 @@ export const notifyNewMessage = onDocumentCreated(
 
     const [sender, ...users] = await db.getAll(...[msg.senderId, ...to].map(uid => db.doc(`users/${uid}`)));
     const senderName = sender.get('name');
-    await Promise.all(users.map(async user => {
-      const tokens = [...new Set(user.get('fcmTokens') || [])].slice(0, 500);
-      if (!tokens.length) return;
-      const res = await getMessaging().sendEachForMulticast(buildPush({ tokens, senderName, msg, chatId }));
-      const dead = deadTokens(tokens, res.responses);
-      if (dead.length) await user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) });
-      logger.info('notified', { sent: res.successCount, failed: res.failureCount, removed: dead.length }); // no names or text
+    await Promise.all(users.map(async (user, i) => {
+      const totals = await deliver({
+        registry, uid: to[i], session: await sessionOf(to[i]), legacy: user.get('fcmTokens') || [], senderName, msg, chatId,
+        send: message => getMessaging().sendEachForMulticast(message),
+        removeLegacy: dead => user.ref.update({ fcmTokens: FieldValue.arrayRemove(...dead) })
+      });
+      if (totals.sent || totals.failed || totals.errors.length) logger.info('notified', totals); // counts and error codes only
     }));
   }
 );

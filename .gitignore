@@ -6,3 +6,4 @@ node_modules/
 *firebase-adminsdk*.json
 rules-test/firestore.rules
 rules-test/storage.rules
+__pycache__/

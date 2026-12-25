@@ -597,6 +597,7 @@ import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, si
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs, addDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, where, arrayUnion, arrayRemove, writeBatch, increment, deleteField, limitToLast, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
 
 const FC = {
   apiKey:"AIzaSyDWkoKwK7sgKOQ-8eTiMaLtCX0NwbWQC7Y",
@@ -611,11 +612,148 @@ const fbApp=initializeApp(FC);
 const auth=getAuth(fbApp);
 const db=getFirestore(fbApp);
 const storage=getStorage(fbApp);
+const functions=getFunctions(fbApp);
 
 // ─── NOTIFICATIONS ────────────────────────────────────────
 // الإشعار والتطبيق مقفول بيبعته السيرفر (functions/index.js) وبيعرضه firebase-messaging-sw.js.
-// هنا بس بنسجّل الجهاز ده في users/{uid}.fcmTokens. كل جهاز بيتسجل لوحده.
-let pushToken=null;
+// كل جهاز له مفتاح توقيع خاص بيه (مش بيخرج من المتصفح)، والسيرفر هو اللي بيربط توكن الإشعارات بالحساب.
+// لو المتصفح ما يدعمش WebCrypto أو IndexedDB بنفضل على الطريقة القديمة (users/{uid}.fcmTokens).
+let pushToken=null,registeredToken=null,rotatedThisRun=false,pushChain=Promise.resolve();
+// عملية واحدة في المرة (وكمان بين التبويبات)
+function pushSerial(fn){
+  const run=()=>navigator.locks?navigator.locks.request('gchat-push',fn):fn();
+  return pushChain=pushChain.then(run,run).catch(e=>console.warn('push',e.code||e.name));
+}
+
+// IndexedDB: 'key' مفتاح الجهاز، 'state' {nonce, links, fail}، 'uid' الحساب المفتوح (بيقراه الـ service worker)
+let pushDb;
+const openPushDb=()=>pushDb||=new Promise((res,rej)=>{
+  const q=indexedDB.open('gchat-push',1);
+  q.onupgradeneeded=()=>q.result.createObjectStore('kv');
+  q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);
+});
+async function kv(mode,op){
+  const d=await openPushDb();
+  return new Promise((res,rej)=>{const t=d.transaction('kv',mode),q=op(t.objectStore('kv'));t.oncomplete=()=>res(q.result);t.onerror=t.onabort=()=>rej(t.error);});
+}
+const kvGet=k=>kv('readonly',o=>o.get(k)),kvSet=(k,v)=>kv('readwrite',o=>v===null?o.delete(k):o.put(v,k));
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const utf8=t=>new TextEncoder().encode(t);
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const sha=async d=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',d))].map(x=>x.toString(16).padStart(2,'0')).join('');
+
+// null = this browser cannot hold a device key. Other failures throw, so that a passing error
+// never sends a device back to writing the old public list.
+async function deviceKey(create){
+  if(!window.crypto?.subtle||!window.indexedDB)return null;
+  try{
+    let keys=await kvGet('key');
+    if(!keys&&create){
+      const fresh=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+      try{await kv('readwrite',o=>o.add(fresh,'key'));}catch(e){if(e.name!=='ConstraintError')throw e;/* تبويب تاني سبق */}
+      keys=await kvGet('key');
+    }
+    if(!keys)return null;
+    const raw=await crypto.subtle.exportKey('raw',keys.publicKey);
+    // الترتيب هنا لازم يطابق functions/device-auth.js
+    const sign=async fields=>b64u(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,utf8(JSON.stringify(fields))));
+    return {publicKey:b64u(raw),deviceId:await sha(raw),sign};
+  }catch(e){
+    if(e?.name==='NotSupportedError'||e?.name==='DataCloneError')return null;
+    pushDb=undefined;   // نحاول نفتح التخزين من جديد المرة الجاية
+    throw e;
+  }
+}
+
+async function callServer(name,data){
+  for(let i=0;;i++){
+    try{return (await httpsCallable(functions,name,{timeout:15000})(data)).data;}
+    catch(e){
+      if(i>=2||!/unavailable|internal|deadline-exceeded/.test(e.code||''))throw e;
+      await sleep(1000+2000*i);
+    }
+  }
+}
+
+// يفك ربط الجهاز بكل الحسابات ما عدا keep. شغال من غير تسجيل دخول، ولو مفيش نت بيتعاد بعدين.
+async function releaseLinks(keep){
+  let st=await kvGet('state');
+  const others=(st?.links||[]).filter(u=>u!==keep);
+  if(!others.length)return;
+  const dev=await deviceKey(false);
+  if(!dev)return;
+  let failed;
+  for(const uid of others){
+    try{for(let i=0;i<3;i++){
+      const nonce=st.nonce||'';
+      const signature=await dev.sign(['gchat:device:release:v1',FC.projectId,dev.deviceId,nonce,uid]);
+      const res=await callServer('releaseDevice',{deviceId:dev.deviceId,publicKey:dev.publicKey,uid,nonce,signature});
+      st={...st,nonce:res.nonce??st.nonce};
+      if(res.status!=='conflict')st.links=st.links.filter(u=>u!==uid);
+      await kvSet('state',st);
+      if(res.status!=='conflict')break;
+    }}catch(e){failed=e;}   // حساب فشل ما يوقفش الباقيين
+  }
+  if(failed)throw failed;
+}
+
+async function registerDevice(user,token){
+  const dev=await deviceKey(true);
+  if(!dev)return 'legacy';
+  let st=await kvGet('state')||{};
+  const tokenHash=await sha(utf8(token)),platform=window.GchatApp?'android':'web';
+  // قبل الطلب: لو الرد ضاع، الخروج يعرف إن الجهاز ممكن يكون اتربط بالحساب ده
+  st.links=[...new Set([...(st.links||[]),user.uid])];
+  await kvSet('state',st);
+  for(let i=0;i<3;i++){
+    if(me?.uid!==user.uid)return 'gone';
+    const nonce=st.nonce||'';
+    const signature=await dev.sign(['gchat:device:register:v1',FC.projectId,dev.deviceId,nonce,user.uid,tokenHash,platform]);
+    const res=await callServer('registerDevice',{deviceId:dev.deviceId,publicKey:dev.publicKey,nonce,token,platform,signature});
+    if(res.status==='rate')return 'rate';
+    st={...st,nonce:res.nonce};
+    // أي رد غير conflict معناه إن السيرفر فصل الحسابات التانية عن الجهاز
+    if(res.status!=='conflict')st.links=[user.uid];
+    if(res.status==='ok')delete st.fail;
+    await kvSet('state',st);
+    if(res.status!=='conflict')return res.status;
+  }
+  return 'conflict';
+}
+
+async function getPushToken(){
+  if(window.GchatApp)return GchatApp.getToken();
+  await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
+  const reg=await navigator.serviceWorker.ready;
+  return getToken(getMessaging(fbApp),{serviceWorkerRegistration:reg});
+}
+const dropToken=async()=>{if(window.GchatApp)await GchatApp.deleteToken();else await deleteToken(getMessaging(fbApp));};
+
+// توكن مربوط بتسجيل قديم (مثلاً بعد مسح البيانات): نطلب توكن جديد، مرة واحدة، ومن غير حلقة
+async function rotateToken(old){
+  if(rotatedThisRun)return null;
+  rotatedThisRun=true;
+  const st=await kvGet('state')||{},hash=await sha(utf8(old));
+  if(st.fail?.hash===hash&&Date.now()-st.fail.at<864e5)return null;
+  await kvSet('state',{...st,fail:{hash,at:Date.now()}});   // لو الحفظ فشل ما بنكملش
+  await dropToken();
+  for(const wait of [2000,4000,8000]){
+    await sleep(wait);
+    const token=await getPushToken();
+    if(token&&token!==old)return token;
+  }
+  return null;
+}
+
+// يقفل إشعارات الحساب على الجهاز نفسه فوراً، حتى من غير نت
+async function forgetScreen(){
+  try{await kvSet('uid',null);}catch(e){}
+  try{
+    const reg=await navigator.serviceWorker?.getRegistration('/Gchat/');
+    (await reg?.getNotifications())?.forEach(n=>n.close());
+  }catch(e){}
+}
 
 function notifBtn(text,onclick){
   const b=document.getElementById('notif-btn');
@@ -639,35 +777,48 @@ async function setupFCM(){
   else notifBtn('🔔 تفعيل الإشعارات',async()=>{await Notification.requestPermission();setupFCM();});
 }
 
-async function registerPush(){
+function registerPush(){
   const user=me;
   notifBtn('⏳ جاري تفعيل الإشعارات...');
-  try{
-    let token;
-    if(window.GchatApp)token=await GchatApp.getToken();
-    else{
-      await navigator.serviceWorker.register('/Gchat/firebase-messaging-sw.js');
-      const reg=await navigator.serviceWorker.ready;
-      token=await getToken(getMessaging(fbApp),{serviceWorkerRegistration:reg});
+  return pushSerial(async()=>{
+    try{
+      if(me?.uid!==user.uid)return;
+      let token=await getPushToken();
+      if(!token||me?.uid!==user.uid)return;
+      pushToken=token;
+      let status=await registerDevice(user,token);
+      if(status==='rotate'){
+        token=await rotateToken(token);
+        if(token){pushToken=token;status=await registerDevice(user,token);}
+      }
+      if(status==='ok')registeredToken=token;
+      if(status==='legacy'){await updateDoc(doc(db,'users',user.uid),{fcmTokens:arrayUnion(token)});status='ok';}
+      if(me?.uid!==user.uid)return;
+      if(status==='ok'||status==='rate')notifBtn('');
+      else if(status==='limit')notifBtn('⚠️ وصلت للحد الأقصى (20 جهاز). سجّل خروج من جهاز قديم واضغط هنا',registerPush);
+      else notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة',registerPush);
+    }catch(err){
+      console.warn('push',err.code||err.name);
+      notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة ('+(err.code||String(err.message||err.name||'error').slice(0,60))+')',registerPush);
     }
-    if(!token||!me||me.uid!==user.uid)return;
-    await updateDoc(doc(db,'users',user.uid),{fcmTokens:arrayUnion(token)});
-    pushToken=token;notifBtn('');
-  }catch(err){
-    console.warn('push',err);
-    notifBtn('⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة ('+(err.code||String(err.message||err.name||'error').slice(0,60))+')',registerPush);
-  }
+  });
 }
 
 // قبل الخروج: الجهاز ده ما يستقبلش رسايل الحساب ده تاني
 async function removePush(){
-  if(!pushToken||!me)return;
-  const token=pushToken;pushToken=null;
-  try{
-    await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayRemove(token)});
-    if(window.GchatApp)await GchatApp.deleteToken();else await deleteToken(getMessaging(fbApp));
-  }catch(e){console.warn('push off',e);}
+  const uid=me?.uid;
+  await forgetScreen();
+  return pushSerial(async()=>{
+    // يتقرا هنا عشان لو التسجيل كان لسه شغال وقت الضغط على خروج
+    const token=pushToken,registered=token&&token===registeredToken;pushToken=registeredToken=null;
+    // توكن مش متسجل بالطريقة الجديدة: نشيله من القائمة القديمة زي الأول (من غير انتظار عشان ما يعطلش الخروج)
+    if(token&&uid&&!registered)updateDoc(doc(db,'users',uid),{fcmTokens:arrayRemove(token)}).catch(e=>console.warn('push off',e.code||e.name));
+    try{await releaseLinks(null);}catch(e){console.warn('push off',e.code||e.name);}
+    if(token)await dropToken();
+  });
 }
+// رجوع النت: نكمل أي فك ربط معلق، ولو فيه حساب مفتوح نسجله من جديد
+window.addEventListener('online',()=>{pushSerial(()=>releaseLinks(me?.uid||null));if(me)setupFCM();});
 
 // الضغط على الإشعار يفتح المحادثة نفسها
 navigator.serviceWorker?.addEventListener('message',e=>{
@@ -892,6 +1043,8 @@ window.doChangePwd=async()=>{
     const cred=EmailAuthProvider.credential(me.email,oldPass);
     await reauthenticateWithCredential(me,cred);
     await updatePassword(me,newPass);
+    // السيرفر بيوقف إشعارات الجلسات الأقدم من تغيير كلمة المرور، فنجدد جلسة الجهاز ده
+    try{await reauthenticateWithCredential(me,EmailAuthProvider.credential(me.email,newPass));setupFCM();}catch(e){console.warn('reauth',e.code);}
     okEl.textContent='✅ تم تغيير كلمة المرور بنجاح!';
     okEl.style.display='block';
     setTimeout(()=>closeChangePwd(),2000);
@@ -931,6 +1084,8 @@ onAuthStateChanged(auth,async user=>{
     document.getElementById('my-av-l').textContent=gl(user.displayName||user.email);
     checkPerms();
     healProfile(user).catch(e=>console.warn('profile',e));
+    kvSet('uid',user.uid).catch(()=>{});
+    pushSerial(()=>releaseLinks(user.uid));   // ربط قديم لحساب تاني على نفس الجهاز
     loadCvs();
     setupFCM();
     listenForNotifications();
@@ -938,6 +1093,8 @@ onAuthStateChanged(auth,async user=>{
   }else{
     stopSession();
     me=null;
+    forgetScreen();
+    pushSerial(()=>releaseLinks(null));
     document.getElementById('auth-screen').style.display='flex';
     document.getElementById('app').style.display='none';
   }

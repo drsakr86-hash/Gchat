@@ -6,6 +6,8 @@
       "node_modules",
       ".git",
       "*.test.js",
+      "memory-db.js",
+      "device-fixture.js",
       "*.log"
     ]
   },

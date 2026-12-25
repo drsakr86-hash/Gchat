@@ -36,55 +36,59 @@ results = []
 def check(name, ok):
     results.append(ok); print(('ok   ' if ok else 'FAIL ') + name)
 
-with sync_playwright() as p:
-    b = p.chromium.launch()
-    page = b.new_page(viewport={'width': 1200, 'height': 800})
-    errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.route('**/*', route)
-    page.goto(ORIGIN + '/')
-    page.wait_for_function('window.__fake && window.__fake.authCb')
-    check('signed out: sign-in screen', page.is_visible('#auth-screen'))
-    page.evaluate(SEED, [EVIL])
-    page.click('.ci[data-uid="evil"]')
-    page.wait_for_selector('[data-msg="m1"]')
-    check('newest messages shown when the chat has more than 100', 'SHORT-LIVED' in page.inner_text('#msgs') and 'old 0\n' not in page.inner_text('#msgs'))
-    check('expired message is hidden', 'EXPIRED-SECRET' not in page.inner_text('#msgs'))
-    page.click('[data-msg="m1"] .reply-ref')
-    page.click('button.file-dl')
-    page.wait_for_timeout(2800)
-    check('disappearing message leaves the screen on time', 'SHORT-LIVED' not in page.inner_text('#msgs'))
-    check('hostile name, text, file, link, id and reaction run no code', page.evaluate('window.pwned === undefined'))
-    check('hostile text is shown as text', EVIL in page.inner_text('[data-msg="m1"]') and page.locator('#contacts img, #msgs img[src="x"]').count() == 0)
-    check('empty reaction is not drawn as "null"', 'null' not in page.inner_text('#msgs'))
+def main():
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page(viewport={'width': 1200, 'height': 800})
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.route('**/*', route)
+        page.goto(ORIGIN + '/')
+        page.wait_for_function('!!(window.__fake && window.__fake.authCb)')
+        check('signed out: sign-in screen', page.is_visible('#auth-screen'))
+        page.evaluate(SEED, [EVIL])
+        page.click('.ci[data-uid="evil"]')
+        page.wait_for_selector('[data-msg="m1"]')
+        check('newest messages shown when the chat has more than 100', 'SHORT-LIVED' in page.inner_text('#msgs') and 'old 0\n' not in page.inner_text('#msgs'))
+        check('expired message is hidden', 'EXPIRED-SECRET' not in page.inner_text('#msgs'))
+        page.click('[data-msg="m1"] .reply-ref')
+        page.click('button.file-dl')
+        page.wait_for_timeout(2800)
+        check('disappearing message leaves the screen on time', 'SHORT-LIVED' not in page.inner_text('#msgs'))
+        check('hostile name, text, file, link, id and reaction run no code', page.evaluate('window.pwned === undefined'))
+        check('hostile text is shown as text', EVIL in page.inner_text('[data-msg="m1"]') and page.locator('#contacts img, #msgs img[src="x"]').count() == 0)
+        check('empty reaction is not drawn as "null"', 'null' not in page.inner_text('#msgs'))
 
-    def writes(prefix):
-        return page.evaluate('p => window.__fake.log.filter(e => e.path.startsWith(p) && e.data.senderId).map(e => ({path:e.path, type:e.data.type, text:e.data.text}))', prefix)
-    def unread():
-        return page.evaluate("window.__fake.docs.get('conversations/evil_me').unreadCount.evil || 0")
-    page.fill('#txt', 'hello'); page.press('#txt', 'Enter'); page.wait_for_timeout(100)
-    page.set_input_files('#fa', files=[{'name': 'r.pdf', 'mimeType': 'application/pdf', 'buffer': b'x'}]); page.wait_for_timeout(100)
-    page.set_input_files('#fi', files=[{'name': 'p.png', 'mimeType': 'image/png', 'buffer': b'x'}]); page.wait_for_timeout(200)
-    page.click('#snd-btn'); page.wait_for_timeout(100)
-    check('text, file and image each add 1 to the unread counter', unread() == 3)
+        def writes(prefix):
+            return page.evaluate('p => window.__fake.log.filter(e => e.path.startsWith(p) && e.data.senderId).map(e => ({path:e.path, type:e.data.type, text:e.data.text}))', prefix)
+        def unread():
+            return page.evaluate("window.__fake.docs.get('conversations/evil_me').unreadCount.evil || 0")
+        page.fill('#txt', 'hello'); page.press('#txt', 'Enter'); page.wait_for_timeout(100)
+        page.set_input_files('#fa', files=[{'name': 'r.pdf', 'mimeType': 'application/pdf', 'buffer': b'x'}]); page.wait_for_timeout(100)
+        page.set_input_files('#fi', files=[{'name': 'p.png', 'mimeType': 'image/png', 'buffer': b'x'}]); page.wait_for_timeout(200)
+        page.click('#snd-btn'); page.wait_for_timeout(100)
+        check('text, file and image each add 1 to the unread counter', unread() == 3)
 
-    page.set_input_files('#fa', files=[{'name': 'x.html', 'mimeType': 'text/html', 'buffer': b'x'}]); page.wait_for_timeout(100)
-    check('a web page is not accepted as an attachment', not page.evaluate("window.__fake.uploads.some(u => u.path.endsWith('.html'))"))
+        page.set_input_files('#fa', files=[{'name': 'x.html', 'mimeType': 'text/html', 'buffer': b'x'}]); page.wait_for_timeout(100)
+        check('a web page is not accepted as an attachment', not page.evaluate("window.__fake.uploads.some(u => u.path.endsWith('.html'))"))
 
-    # A slow upload, then the user opens another chat before it finishes.
-    page.evaluate('window.__fake.hold = true')
-    page.set_input_files('#fa', files=[{'name': 'private.pdf', 'mimeType': 'application/pdf', 'buffer': b'x'}])
-    page.fill('#txt', 'draft for evil')
-    page.click('.ci[data-uid="bob"]'); page.wait_for_timeout(200)
-    page.evaluate('window.__fake.held.forEach(f => f()); window.__fake.hold = false'); page.wait_for_timeout(200)
-    check('a late upload stays in the chat it was sent from', len(writes('conversations/bob_me/')) == 0 and writes('conversations/evil_me/')[-1]['type'] == 'file')
-    check('a draft does not follow you into another chat', page.input_value('#txt') == '')
+        # A slow upload, then the user opens another chat before it finishes.
+        page.evaluate('window.__fake.hold = true')
+        page.set_input_files('#fa', files=[{'name': 'private.pdf', 'mimeType': 'application/pdf', 'buffer': b'x'}])
+        page.fill('#txt', 'draft for evil')
+        page.click('.ci[data-uid="bob"]'); page.wait_for_timeout(200)
+        page.evaluate('window.__fake.held.forEach(f => f()); window.__fake.hold = false'); page.wait_for_timeout(200)
+        check('a late upload stays in the chat it was sent from', len(writes('conversations/bob_me/')) == 0 and writes('conversations/evil_me/')[-1]['type'] == 'file')
+        check('a draft does not follow you into another chat', page.input_value('#txt') == '')
 
-    page.evaluate('window.__fake.authCb(null)'); page.wait_for_timeout(200)
-    check('signing out clears the chats and stops every listener', page.evaluate('window.__fake.subs.size') == 0 and page.inner_text('#msgs') == '' and page.inner_text('#contacts') == '')
-    page.evaluate("window.__fake.authCb({uid:'u', email:'u@t', emailVerified:false})"); page.wait_for_timeout(100)
-    check('an unconfirmed account stays on the sign-in screen', page.is_visible('#auth-screen'))
-    check('no script errors', not errors) or None
-    if errors: print(errors)
-    b.close()
-sys.exit(0 if all(results) else 1)
+        page.evaluate('window.__fake.authCb(null)'); page.wait_for_timeout(200)
+        check('signing out clears the chats and stops every listener', page.evaluate('window.__fake.subs.size') == 0 and page.inner_text('#msgs') == '' and page.inner_text('#contacts') == '')
+        page.evaluate("window.__fake.authCb({uid:'u', email:'u@t', emailVerified:false})"); page.wait_for_timeout(100)
+        check('an unconfirmed account stays on the sign-in screen', page.is_visible('#auth-screen'))
+        check('no script errors', not errors) or None
+        if errors: print(errors)
+        b.close()
+    sys.exit(0 if all(results) else 1)
+
+if __name__ == '__main__':
+    main()
