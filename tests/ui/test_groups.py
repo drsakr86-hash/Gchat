@@ -51,6 +51,19 @@ def main():
         check('confirming asks the server to delete this chat', calls == [('deleteConversation', {'chatId': 'bob_me'})])
         page.evaluate("window.__fake.docs.delete('conversations/bob_me'); window.__fake.poke()"); wait()
 
+        row = page.locator('.ci').first
+        n = len(calls); box = row.bounding_box()
+        page.mouse.move(box['x'] + 30, box['y'] + 20); page.mouse.down(); wait(700); page.mouse.up()
+        check('holding a chat in the list offers to delete it', page.locator('#ask-modal.show [data-v="yes"]').count() == 1)
+        page.click('#ask-btns [data-v="yes"]'); page.click('#ask-btns [data-v=""]'); wait()
+        check('and cancelling the confirmation keeps it', len(calls) == n)
+        row.click(button='right'); page.click('#ask-btns [data-v="yes"]'); page.click('#ask-btns [data-v="yes"]'); wait()
+        check('confirming from the list deletes that chat', len(calls) == n + 1 and calls[-1][0] == 'deleteConversation')
+        page.evaluate("document.body.classList.add('light-mode'); document.getElementById('ask-modal').classList.add('show')")
+        colors = page.evaluate("['#ask-modal .modal','#ask-modal h3'].map(q => getComputedStyle(document.querySelector(q))).map((s, i) => i ? s.color : s.backgroundColor)")
+        check('light theme: the dialog is light with dark text', colors == ['rgb(255, 255, 255)', 'rgb(26, 26, 46)'])
+        page.evaluate("document.body.classList.remove('light-mode'); document.getElementById('ask-modal').classList.remove('show')")
+
         page.click('#new-group-btn'); page.fill('#g-name', 'العيلة')
         page.fill('#g-email', 'bob@t'); page.click('[onclick="addToNewGroup()"]'); wait()
         page.fill('#g-email', 'e@t'); page.click('[onclick="addToNewGroup()"]'); wait()
