@@ -325,21 +325,6 @@ body.light-mode .emj-panel{background:#fff}
 .audio-wave canvas{width:100%;height:100%}
 .audio-dur{font-size:11px;color:rgba(255,255,255,0.6);min-width:30px;text-align:left}
 
-/* MOBILE */
-@media(max-width:640px){
-  #app{display:block!important}
-  .sidebar{
-    position:fixed;inset:0;width:100%;height:100%;
-    transform:translateX(0);transition:transform .3s cubic-bezier(.4,0,.2,1);z-index:50;
-  }
-  .sidebar.hidden{transform:translateX(100%)}
-  .chat-area{position:fixed;inset:0;width:100%;height:100%;display:none;flex-direction:column}
-  .chat-area.show{display:flex}
-  .back-btn{display:flex!important}
-  .mrow.me{padding-left:20px}
-  .mrow.them{padding-right:20px}
-}
-
 /* SCROLLBAR */
 ::-webkit-scrollbar{width:3px}
 ::-webkit-scrollbar-thumb{background:rgba(220,38,38,0.3);border-radius:3px}
@@ -349,85 +334,43 @@ body.light-mode .emj-panel{background:#fff}
 @keyframes fu{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes si{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}
 
-/* AUTH */
-#auth-screen{
-  position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
-  background:var(--bg);
-  background-image:radial-gradient(ellipse at 30% 30%,rgba(220,38,38,0.18) 0,transparent 60%),
-                   radial-gradient(ellipse at 70% 70%,rgba(180,20,20,0.12) 0,transparent 60%);
+/* MOBILE — لازم يفضل آخر حاجة في الـ CSS */
+#app{height:100dvh}
+.ci-dot,.ch-dot{display:none}
+.inp-row2 .snd-btn{display:none}
+.inp-row2.has-text .snd-btn{display:flex}
+.inp-row2.has-text #mic-btn,.inp-row2.has-text #cam-btn{display:none}
+@media (hover:none){
+  .mrow:hover .hover-reacts{display:none}
+  .mb:hover{transform:none}
+  .mb{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 }
-.auth-box{background:var(--card);border:1px solid var(--border);border-radius:24px;padding:36px;width:360px;max-width:94vw;box-shadow:0 24px 80px rgba(0,0,0,0.5)}
-.auth-logo{text-align:center;margin-bottom:24px}
-.auth-logo .icon{font-size:52px;font-weight:900;font-family:'Cairo',sans-serif;display:flex;align-items:center;justify-content:center;width:80px;height:80px;border-radius:22px;background:linear-gradient(135deg,var(--accent),#c53030);margin:0 auto 12px;color:#fff;box-shadow:0 8px 32px rgba(220,38,38,0.45),0 0 0 4px rgba(220,38,38,0.15);letter-spacing:-2px}
-.auth-logo h1{font-size:26px;font-weight:900;color:#fff}
-.auth-logo p{font-size:13px;color:var(--muted);margin-top:4px}
-.tab-btns{display:flex;background:rgba(255,255,255,0.05);border-radius:12px;padding:4px;margin-bottom:20px;gap:4px}
-.tab-btn{flex:1;padding:9px;border:none;border-radius:9px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;background:transparent;color:var(--muted);transition:.2s}
-.tab-btn.active{background:var(--accent);color:#fff}
-.field{margin-bottom:13px}
-.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:600}
-.field input{width:100%;padding:11px 14px;background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:'Cairo',sans-serif;font-size:14px;outline:none;direction:ltr}
-.field input:focus{border-color:var(--accent)}
-.field input::placeholder{color:var(--muted);direction:rtl}
-.auth-btn{width:100%;padding:13px;border:none;border-radius:12px;background:var(--accent);color:#fff;font-family:'Cairo',sans-serif;font-size:15px;font-weight:700;cursor:pointer;margin-top:4px}
-.auth-btn:disabled{opacity:.5;cursor:not-allowed}
-.auth-err{background:rgba(255,101,132,0.12);border:1px solid rgba(255,101,132,0.3);border-radius:10px;padding:10px 12px;font-size:13px;color:#ff6584;margin-bottom:12px;display:none}
-
-/* APP */
-#app{display:none;width:100%;height:100vh;position:relative;overflow:hidden}
-
-/* SIDEBAR */
-.sidebar{
-  width:300px;min-width:260px;height:100%;
-  background:var(--sidebar);border-left:1px solid var(--border);
-  display:flex;flex-direction:column;flex-shrink:0;
-  position:relative;z-index:50;
+@media(max-width:640px){
+  .sidebar{position:fixed;inset:0;width:100%;min-width:0;border:none;transform:translateX(0);transition:transform .3s cubic-bezier(.4,0,.2,1)}
+  .sidebar.hidden{transform:translateX(100%);visibility:hidden}
+  .chat-area{position:fixed;inset:0;width:100%;display:none}
+  .chat-area.show{display:flex}
+  .back-btn{display:flex;width:40px;height:40px;font-size:20px}
+  .chat-hdr{padding-left:10px;padding-right:10px;gap:9px}
+  .ch-nm{font-size:16px}
+  .ch-st{font-size:12px}
+  .sidebar-top h2{font-size:22px}
+  .theme-btn,.user-av{width:40px;height:40px}
+  .search-box input{font-size:16px;padding-top:11px;padding-bottom:11px}
+  .new-btn{font-size:15px;padding:13px}
+  .ci{padding:14px 16px}
+  .ci-av{width:50px;height:50px;font-size:18px}
+  .ci-name{font-size:16px}
+  .ci-prev{font-size:14px}
+  .ci-time{font-size:12px}
+  .mb{max-width:85%;font-size:15px}
+  .mav{display:none}
+  .mrow.me{padding-left:20px}
+  .mrow.them{padding-right:20px}
+  .inp-area{padding:6px 6px max(6px,env(safe-area-inset-bottom))}
+  .inp-row2{gap:2px}
+  .inp-btn{width:40px;height:40px}
 }
-.sidebar-header{padding:10px 16px 10px;border-bottom:1px solid rgba(134,150,160,0.15);background:#1a0808}
-.sidebar-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.sidebar-top h2{font-size:18px;font-weight:900;color:#fff}
-.user-av{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:pointer;position:relative}
-.logout-btn{position:absolute;top:40px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 12px;font-size:11px;color:var(--accent2);cursor:pointer;white-space:nowrap;display:none;z-index:99;font-family:'Cairo',sans-serif}
-.user-av:hover .logout-btn{display:flex}
-.user-av .logout-btn.open{display:flex}
-.search-box{position:relative}
-.search-box input{width:100%;padding:9px 34px 9px 12px;background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:11px;color:var(--text);font-family:'Cairo',sans-serif;font-size:13px;outline:none;direction:rtl}
-.search-box input:focus{border-color:var(--accent)}
-.search-box span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:13px}
-.contacts{flex:1;overflow-y:auto;padding:4px 0}
-.ci{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer;transition:.15s;border-right:none;border-bottom:1px solid rgba(134,150,160,0.08)}
-.ci:hover{background:#182229}
-.ci.active{background:#2a1010}
-.ci-av{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;position:relative}
-.ci-dot{position:absolute;bottom:1px;left:1px;width:10px;height:10px;border-radius:50%;border:2px solid var(--sidebar);background:#e53e3e}
-.ci-info{flex:1;min-width:0}
-.ci-name{font-size:13px;font-weight:700;color:#f0f0ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ci-prev{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.ci-time{font-size:10px;color:var(--muted);flex-shrink:0}
-.new-btn{margin:8px 12px;padding:10px;border:1px dashed rgba(108,99,255,0.4);border-radius:12px;background:rgba(108,99,255,0.05);color:var(--accent);font-family:'Cairo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;text-align:center;transition:.2s}
-.new-btn:hover{background:rgba(108,99,255,0.12)}
-
-/* CHAT AREA */
-.chat-area{flex:1;display:flex;flex-direction:column;height:100%;min-width:0;background:#0d0505}
-.chat-hdr{padding:10px 16px;display:flex;align-items:center;gap:11px;border-bottom:none;background:#1a0808;flex-shrink:0;min-height:56px}
-.ch-av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0;position:relative}
-.ch-dot{position:absolute;bottom:1px;left:1px;width:9px;height:9px;border-radius:50%;border:2px solid var(--bg);background:#e53e3e}
-.ch-nm{font-size:14px;font-weight:700;color:#fff}
-.ch-st{font-size:11px;color:var(--muted);margin-top:1px}
-.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-.empty .ico{font-size:52px}
-.empty p{font-size:14px;font-weight:600;color:#333355}
-.msgs{flex:1;overflow-y:auto;padding:8px 6px;display:flex;flex-direction:column;gap:2px;background:#0d0505;position:relative;direction:ltr;}
-.msgs::before{content:'G';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-10deg);font-size:320px;font-weight:900;font-family:'Georgia',serif;color:rgba(220,38,38,0.06);pointer-events:none;z-index:0;line-height:1;text-shadow:0 0 80px rgba(220,38,38,0.08);user-select:none;}
-
-/* PINNED BAR */
-.pinned-bar{background:rgba(108,99,255,0.1);border-bottom:1px solid rgba(108,99,255,0.2);padding:8px 14px;display:none;align-items:center;gap:8px;cursor:pointer;flex-shrink:0}
-.pinned-bar.show{display:flex}
-.pinned-bar span{font-size:12px;color:var(--accent);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-/* TYPING */
-.typing-bar{padding:4px 16px;font-size:11px;color:var(--accent);height:20px;flex-shrink:0}
-
 </style>
 </head>
 <body>
@@ -460,7 +403,7 @@ body.light-mode .emj-panel{background:#fff}
 </div>
 
 <!-- APP -->
-<div id="app" style="display:none;flex:1;height:100vh;overflow:hidden">
+<div id="app" style="display:none;flex:1;overflow:hidden">
   <div style="display:flex;width:100%;height:100%">
 
     <!-- SIDEBAR -->
@@ -493,7 +436,7 @@ body.light-mode .emj-panel{background:#fff}
       <div class="empty" id="empty"><div class="ico">💬</div><p>اختر محادثة أو ابدأ واحدة جديدة</p></div>
       <div id="active-chat" style="display:none;flex-direction:column;flex:1;min-height:0;height:100%">
         <div class="chat-hdr">
-          <button class="back-btn" onclick="goBack()">←</button>
+          <button class="back-btn" onclick="goBack()" aria-label="رجوع">→</button>
           <div class="ch-av" id="ch-av"><span id="ch-av-l"></span><div class="ch-dot"></div></div>
           <div style="flex:1"><div class="ch-nm" id="ch-nm"></div><div class="ch-st" id="ch-st"></div></div>
           <!-- Disappear toggle -->
@@ -544,7 +487,7 @@ body.light-mode .emj-panel{background:#fff}
             <button class="inp-btn" onclick="toggleEmj()" id="emj-btn" title="إيموجي">😊</button>
             <button class="inp-btn" onclick="document.getElementById('fa').click()" title="مرفق">📎</button>
             <textarea class="txt-inp" id="txt" placeholder="اكتب رسالة..." rows="1" onkeydown="handleKey(event)" oninput="handleTyping(this)" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text"></textarea>
-            <button class="inp-btn" onclick="openCamera()" title="كاميرا">📷</button>
+            <button class="inp-btn" onclick="openCamera()" title="كاميرا" id="cam-btn">📷</button>
             <button class="inp-btn" id="mic-btn" onmousedown="startVoice()" onmouseup="stopVoice()" ontouchstart="event.preventDefault();startVoice()" ontouchend="stopVoice()" title="تسجيل صوتي">🎤</button>
             <button class="snd-btn" onclick="send()" id="snd-btn">➤</button>
           </div>
@@ -779,7 +722,7 @@ let allCvs=[],pendImg=null,lastCount=0,toastT=null;
 let replyTo=null,ctxMsgId=null,ctxMsgData=null;
 let mediaRecorder=null,audioChunks=[],voiceTimer=null,voiceSecs=0;
 let disappearSecs=0,pinnedMsgId=null,pinnedMsgText='';
-let typingTimeout=null,isTyping=false;
+let typingTimeout=null,isTyping=false,typingUnsub=null;
 
 // ─── SOUND ────────────────────────────────────────────────
 let actx;
@@ -954,7 +897,7 @@ onAuthStateChanged(auth,async user=>{
     document.getElementById('auth-screen').style.display='none';
     const appEl=document.getElementById('app');
     appEl.style.display='flex';appEl.style.flex='1';
-    appEl.style.height='100vh';appEl.style.overflow='hidden';
+    appEl.style.overflow='hidden';
     document.getElementById('my-av-l').textContent=gl(user.displayName||user.email);
     checkPerms();
     loadCvs();
@@ -1042,11 +985,13 @@ window.openChat=async(cid,oid)=>{
   if(window.innerWidth<=640){
     document.getElementById('sidebar').classList.add('hidden');
     document.getElementById('chat-area').classList.add('show');
+    if(!history.state?.chat)history.pushState({chat:true},'');
   }
 
   // typing listener
   const typingRef=doc(db,'conversations',cid,'typing',otherUser.uid);
-  onSnapshot(typingRef,snap=>{
+  if(typingUnsub)typingUnsub();
+  typingUnsub=onSnapshot(typingRef,snap=>{
     const tb=document.getElementById('typing-bar');
     if(snap.exists()&&snap.data()?.isTyping){
       tb.textContent=`${otherUser.name} يكتب...`;
@@ -1211,7 +1156,7 @@ window.showCtx=(e,msgId)=>{
 window.touchCtx=(e,msgId)=>{
   touchHold=setTimeout(()=>showCtx({clientX:e.touches[0].clientX,clientY:e.touches[0].clientY,preventDefault:()=>{}},msgId),500);
 };
-document.addEventListener('touchend',()=>{clearTimeout(touchHold);});
+['touchend','touchmove','touchcancel'].forEach(t=>document.addEventListener(t,()=>clearTimeout(touchHold),{passive:true}));
 document.addEventListener('click',e=>{
   if(!e.target.closest('#ctx-menu'))document.getElementById('ctx-menu').classList.remove('show');
   if(!e.target.closest('#react-picker')&&!e.target.closest('.ctx-item'))document.getElementById('react-picker').classList.remove('show');
@@ -1299,12 +1244,16 @@ window.unpin=async()=>{
 // ─── REPLY ─────────────────────────────────────────────────
 window.cancelReply=()=>{replyTo=null;document.getElementById('reply-bar').classList.remove('show');};
 
+// زر الإرسال يظهر لما يكون فيه نص أو صورة، وغير كده الميكروفون والكاميرا
+function syncComposer(){
+  const has=!!pendImg||document.getElementById('txt').value.trim().length>0;
+  document.querySelector('.inp-row2').classList.toggle('has-text',has);
+}
+
 // ─── TYPING INDICATOR ──────────────────────────────────────
 window.handleTyping=el=>{
   // Update send/mic button instantly
-  const hasTxt=el.value.trim().length>0;
-  document.getElementById('snd-btn').style.display=hasTxt?'flex':'none';
-  document.getElementById('mic-btn').style.display=hasTxt?'none':'flex';
+  syncComposer();
   // Resize textarea (non-blocking)
   resize(el);
   // Firebase typing indicator - debounced separately, doesn't block input
@@ -1342,9 +1291,7 @@ window.send=async()=>{
   if(pendImg){sendImg();return;}
   const inp=document.getElementById('txt'),text=inp.value.trim();
   if(!text||!chatId)return;
-  inp.value='';resize(inp);snd('send');
-  document.getElementById('snd-btn').style.display='none';
-  document.getElementById('mic-btn').style.display='flex';
+  inp.value='';resize(inp);syncComposer();snd('send');
   // clear typing
   isTyping=false;clearTimeout(typingTimeout);
   setDoc(doc(db,'conversations',chatId,'typing',me.uid),{isTyping:false}).catch(()=>{});
@@ -1388,15 +1335,15 @@ window.handleImg=inp=>{
   if(file.size>5*1024*1024){showNotif('الصورة أكبر من 5MB','error');return;}
   pendImg=file;
   const r=new FileReader();
-  r.onload=e=>{document.getElementById('img-prev').src=e.target.result;document.getElementById('img-prev-wrap').classList.add('show');};
+  r.onload=e=>{document.getElementById('img-prev').src=e.target.result;document.getElementById('img-prev-wrap').classList.add('show');syncComposer();};
   r.readAsDataURL(file);inp.value='';
 };
 
-window.cancelImg=()=>{pendImg=null;document.getElementById('img-prev-wrap').classList.remove('show');};
+window.cancelImg=()=>{pendImg=null;document.getElementById('img-prev-wrap').classList.remove('show');syncComposer();};
 
 function sendImg(){
   if(!pendImg||!chatId)return;
-  const file=pendImg;pendImg=null;
+  const file=pendImg;pendImg=null;syncComposer();
   document.getElementById('img-prev-wrap').classList.remove('show');
   snd('send');
   const bar=document.getElementById('upbar');
@@ -1515,16 +1462,23 @@ window.startChat=async()=>{
 const EMOJIS=["😊","😂","❤️","👍","🔥","✨","🙏","😍","🎉","💯","😎","🌟","💪","🤔","😢","🥰","👋","🎊","💬","⭐","🌙","☀️","🎈","💎","🤣","😅","😆","🥳","😴","🤩","😏","🙄","😬","🤗","💀","👻","🎃","🎄","🎁","🏆","⚽","🎮","🎵","🎶","🍕","🍔","🍣","☕","🌹","🌊","🦋","🐱","🐶"];
 document.getElementById('emj-panel').innerHTML=EMOJIS.map(e=>`<button class="ep-btn" onclick="addEmj('${e}')">${e}</button>`).join('');
 window.toggleEmj=()=>{document.getElementById('emj-panel').classList.toggle('show');document.getElementById('emj-btn').classList.toggle('active');};
-window.addEmj=e=>{const i=document.getElementById('txt');i.value+=e;i.focus();};
+window.addEmj=e=>{const i=document.getElementById('txt');i.value+=e;i.focus();syncComposer();};
 
 // ─── MOBILE BACK ───────────────────────────────────────────
 window.goBack=()=>{
+  if(history.state?.chat)history.back();else closeChat();
+};
+window.addEventListener('popstate',()=>closeChat());
+function closeChat(){
+  if(msgUnsub){msgUnsub();msgUnsub=null;}
+  if(typingUnsub){typingUnsub();typingUnsub=null;}
   document.getElementById('sidebar').classList.remove('hidden');
   document.getElementById('chat-area').classList.remove('show');
   document.getElementById('active-chat').style.display='none';
   document.getElementById('empty').style.display='flex';
   chatId=null;
-};
+  renderCvs(allCvs);
+}
 
 // ─── PERMISSIONS ──────────────────────────────────────────
 async function checkPerms(){
