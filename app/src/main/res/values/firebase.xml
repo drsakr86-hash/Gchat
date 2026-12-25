@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Which Firebase project this app belongs to (the values google-services.json would give). They identify the app; they are
+     not secrets: access is decided by the Firestore and Storage rules. -->
+<resources>
+    <string name="project_id" translatable="false">chat-641b0</string>
+    <string name="gcm_defaultSenderId" translatable="false">438618691190</string>
+    <string name="google_app_id" translatable="false">1:438618691190:android:ec82448ef3dc29c866b157</string>
+    <string name="google_api_key" translatable="false">AIzaSyBs2CDienJmF0jfzb3l8FaSZibbUiTrPao</string>
+</resources>

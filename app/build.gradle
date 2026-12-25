@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'com.sakr.gchat'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.sakr.gchat'
+        minSdk = 26
+        targetSdk = 36
+        // Raise both for every new APK you hand out.
+        versionCode = 1
+        versionName = '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1' // runs bridge.js before the page's own code
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
+}
