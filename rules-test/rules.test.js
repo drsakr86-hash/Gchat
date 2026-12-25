@@ -237,3 +237,27 @@ test('a profile photo must be from the owner folder', async () => {
   await no(updateDoc(doc(a, 'users/a'), { photo: url('b') })); await no(updateDoc(doc(a, 'users/a'), { photo: 'https://evil.example/x.jpg' }));
   await no(updateDoc(doc(a, 'users/a'), { about: 'x'.repeat(141) }));
 });
+test('a username is taken once, claimed with the profile, and never listed', async () => {
+  const claim = (db, who, name, old) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'usernames', name), { uid: who });
+    if (old) batch.delete(doc(db, 'usernames', old));
+    batch.update(doc(db, 'users', who), { username: name });
+    return batch.commit();
+  };
+  await no(updateDoc(doc(a, 'users/a'), { username: 'free_name' }));
+  await no(setDoc(doc(a, 'usernames/lonely'), { uid: 'a' }));
+  await no(claim(a, 'a', 'Bad Name'));
+  await ok(claim(a, 'a', 'ahmed'));
+  await no(claim(b, 'b', 'ahmed'));
+  await no(updateDoc(doc(b, 'users/b'), { username: 'ahmed' }));
+  await no(deleteDoc(doc(b, 'usernames/ahmed'))); await no(deleteDoc(doc(a, 'usernames/ahmed')));
+  await ok(getDoc(doc(b, 'usernames/ahmed')));
+  await no(getDocs(collection(b, 'usernames')));
+  await ok(claim(a, 'a', 'ahmed2', 'ahmed'));
+  await ok(claim(b, 'b', 'ahmed'));
+  const off = writeBatch(a);
+  off.delete(doc(a, 'usernames/ahmed2'));
+  off.update(doc(a, 'users/a'), { username: deleteField() });
+  await ok(off.commit());
+});

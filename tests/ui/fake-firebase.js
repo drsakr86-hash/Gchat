@@ -58,7 +58,7 @@ export const setDoc = async (r, d) => apply(r.path, d, false);
 export const updateDoc = async (r, d) => apply(r.path, d, true);
 export const addDoc = async (c, d) => { const r = doc(c); apply(r.path, d, false); return r; };
 export const deleteDoc = async r => { S.docs.delete(r.path); flush(); };
-export const writeBatch = () => { const ops = []; return { set: (r, d) => ops.push([r, d, false]), update: (r, d) => ops.push([r, d, true]), commit: async () => ops.forEach(([r, d, m]) => apply(r.path, d, m)) }; };
+export const writeBatch = () => { const ops = []; return { set: (r, d) => ops.push([r, d, false]), update: (r, d) => ops.push([r, d, true]), delete: r => ops.push([r, null, 'delete']), commit: async () => ops.forEach(([r, d, m]) => { if (m !== 'delete') return apply(r.path, d, m); S.docs.delete(r.path); flush(); }) }; };
 export const ref = (s, path) => ({ path });
 export const uploadBytesResumable = (r, blob, meta) => { const task = { snapshot: { ref: r }, on: (e, progress, fail, done) => { S.uploads.push({ path: r.path, meta }); S.hold ? S.held.push(done) : queueMicrotask(done); } }; return task; };
 export const getDownloadURL = async r => `https://firebasestorage.googleapis.com/v0/b/x/o/${encodeURIComponent(r.path)}?alt=media`;

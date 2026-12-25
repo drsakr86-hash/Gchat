@@ -30,10 +30,30 @@ service cloud.firestore {
       allow create: if signedIn() && uid() == userId && request.resource.data.uid == userId && ownEmail() && validName()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'createdAt', 'fcmTokens']);
       allow update: if signedIn() && uid() == userId && request.resource.data.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'fcmTokens', 'about', 'photo'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'fcmTokens', 'about', 'photo', 'username'])
         && validCard()
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || ownEmail())
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) || validName());
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) || validName())
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['username']) || ownHandle());
+      // A username on the card must be one this person holds in /usernames (or none).
+      function ownHandle() {
+        return !('username' in request.resource.data)
+          || (request.resource.data.username is string
+              && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == userId);
+      }
+    }
+
+    // One document per username, so two people cannot take the same one.
+    // It can be looked up by exact name but never listed.
+    match /usernames/{handle} {
+      function cardName() {
+        return getAfter(/databases/$(database)/documents/users/$(uid())).data.get('username', '');
+      }
+      allow get: if verified();
+      allow create: if verified() && handle.matches('^[a-z][a-z0-9_]{2,19}$')
+        && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == uid()
+        && cardName() == handle;
+      allow delete: if verified() && resource.data.uid == uid() && cardName() != handle;
     }
 
     // Each person's own settings (blocked people, muted chats, quiet hours). Nobody else can read them.
