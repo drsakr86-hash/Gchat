@@ -16,15 +16,36 @@ service cloud.firestore {
       function validName() {
         return request.resource.data.name is string && request.resource.data.name.size() <= 100;
       }
+      // The photo must be one this user uploaded to their own folder.
+      function validCard() {
+        return (!('about' in request.resource.data)
+                || (request.resource.data.about is string && request.resource.data.about.size() <= 140))
+          && (!('photo' in request.resource.data)
+              || (request.resource.data.photo is string
+                  && request.resource.data.photo.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/avatars%2F' + userId + '%2F.*')));
+      }
       allow get: if verified() || (signedIn() && uid() == userId);
       // Finding one person by e-mail only; nobody can download the whole list.
       allow list: if verified() && request.query.limit <= 1;
       allow create: if signedIn() && uid() == userId && request.resource.data.uid == userId && ownEmail() && validName()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'createdAt', 'fcmTokens']);
       allow update: if signedIn() && uid() == userId && request.resource.data.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'fcmTokens'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'fcmTokens', 'about', 'photo'])
+        && validCard()
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || ownEmail())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) || validName());
+    }
+
+    // Each person's own settings (blocked people, muted chats, quiet hours). Nobody else can read them.
+    match /settings/{userId} {
+      allow read: if signedIn() && uid() == userId;
+      allow create, update: if verified() && uid() == userId
+        && request.resource.data.keys().hasOnly(['blocked', 'muted', 'quiet', 'hideRead', 'lang'])
+        && request.resource.data.get('blocked', []) is list && request.resource.data.get('blocked', []).size() <= 500
+        && request.resource.data.get('muted', {}) is map
+        && request.resource.data.get('quiet', {}) is map
+        && request.resource.data.get('hideRead', false) is bool
+        && request.resource.data.get('lang', 'ar') in ['ar', 'en'];
     }
 
     // Notification registry: written and read only by Cloud Functions (which bypass these rules).
@@ -78,13 +99,20 @@ service cloud.firestore {
               && validGroup(request.resource.data)
             : idMatches(request.resource.data.members)
               && request.resource.data.keys().hasOnly(['members', 'lastMsg', 'lastTime']));
-      allow update: if verified() && uid() in resource.data.members && previewOk()
+      allow update: if verified() && uid() in resource.data.members && previewOk() && !blockedByPeer()
         && (touched().hasOnly(chatFields())
             || (isGroup() && resource.data.admin == uid() && uid() in request.resource.data.members
                 && validGroup(request.resource.data)
                 && touched().hasOnly(['name', 'members', 'joinedAt']))
             || (isGroup() && leaving()));
       // Deleting a whole chat is done by the deleteChat Cloud Function only.
+
+      // In a private chat: has the other person blocked me?
+      function blockedByPeer() {
+        return !isGroup()
+          && exists(/databases/$(database)/documents/settings/$(members()[0] == uid() ? members()[1] : members()[0]))
+          && uid() in get(/databases/$(database)/documents/settings/$(members()[0] == uid() ? members()[1] : members()[0])).data.get('blocked', []);
+      }
 
       match /messages/{messageId} {
         // A stored link must point into this chat's own folder in Storage.
@@ -142,23 +170,38 @@ service cloud.firestore {
             && (!changed().hasAny(['replyTo']) || !('replyTo' in request.resource.data));
         }
 
+        // The sender may fix the words of a text message for 15 minutes; it then shows as edited.
+        function editOk() {
+          return resource.data.senderId == uid() && resource.data.type == 'text'
+            && resource.data.get('deleted', false) == false && !('disappearAt' in resource.data)
+            && changed().hasOnly(['text', 'editedAt'])
+            && request.resource.data.editedAt == request.time
+            && request.time < resource.data.time + duration.value(15, 'm')
+            && request.resource.data.text is string && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 10000
+            && !blockedByPeer();
+        }
+
         allow read: if isMember() && sinceJoin();
         allow create: if isMember()
           && get(/databases/$(database)/documents/conversations/$(chatId)).data.get('deleting', false) == false
+          && !blockedByPeer()
           && request.resource.data.senderId == uid()
           && request.resource.data.time == request.time
           && request.resource.data.readBy == [uid()]
           && request.resource.data.keys().hasOnly(['text', 'senderId', 'time', 'type', 'readBy', 'replyTo',
-               'disappearAt', 'expireAt', 'imageUrl', 'audioUrl', 'duration', 'fileUrl', 'fileName', 'fileSize'])
+               'disappearAt', 'expireAt', 'imageUrl', 'audioUrl', 'duration', 'fileUrl', 'fileName', 'fileSize', 'forwarded'])
+          && request.resource.data.get('forwarded', true) == true
           && validContent(request.resource.data)
           && (!('expireAt' in request.resource.data) || request.resource.data.expireAt is timestamp);
         allow update: if isMember() && sinceJoin() && readByOk() && deliveredOk() && hiddenOk() && reactionsOk()
-          && (changed().hasOnly(['readBy', 'deliveredTo', 'hiddenFor', 'reactions']) || deletionOk());
+          && (!changed().hasAny(['reactions']) || !blockedByPeer())
+          && (changed().hasOnly(['readBy', 'deliveredTo', 'hiddenFor', 'reactions']) || deletionOk() || editOk());
         allow delete: if isMember() && resource.data.senderId == uid();
       }
       match /typing/{userId} {
         allow read: if isMember();
-        allow write: if isMember() && uid() == userId && request.resource.data.keys().hasOnly(['isTyping']);
+        allow write: if isMember() && uid() == userId && !blockedByPeer() && request.resource.data.keys().hasOnly(['isTyping']);
       }
     }
   }

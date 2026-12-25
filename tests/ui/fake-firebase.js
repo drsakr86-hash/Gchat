@@ -28,7 +28,12 @@ const querySnap = (keys, changes = []) => ({ docs: keys.map(snapDoc), empty: !ke
 export const getDoc = async r => snapDoc(r.path);
 export const getDocs = async q => querySnap(run(q));
 function emit(sub) {
-  if (sub.ref.path.split('/').length % 2 === 0 && !sub.ref.parts) return sub.cb(snapDoc(sub.ref.path));
+  if (sub.ref.path.split('/').length % 2 === 0 && !sub.ref.parts) {
+    // زي Firestore الحقيقي: مستمع المستند ما يشتغلش إلا لو المستند اتغير
+    const now = JSON.stringify(S.docs.get(sub.ref.path)) ?? 'missing';
+    if (sub.last === now) return;
+    sub.last = now; return sub.cb(snapDoc(sub.ref.path));
+  }
   const keys = run(sub.ref), now = new Map(keys.map(k => [k, JSON.stringify(S.docs.get(k))])), changes = [];
   for (const [k, v] of now) if (!sub.prev.has(k)) changes.push({ type: 'added', doc: snapDoc(k) }); else if (sub.prev.get(k) !== v) changes.push({ type: 'modified', doc: snapDoc(k) });
   for (const k of sub.prev.keys()) if (!now.has(k)) changes.push({ type: 'removed', doc: snapDoc(k) });

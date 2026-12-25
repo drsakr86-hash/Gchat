@@ -200,3 +200,40 @@ test('no client deletes a chat or writes into one that is being deleted', async 
   await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'conversations/a_b'), { deleting: true }));
   await no(addDoc(collection(b, M), msg('b')));
 });
+
+test('settings are private to their owner and typed', async () => {
+  await ok(setDoc(doc(a, 'settings/a'), { blocked: ['x'], muted: { a_b: 1 }, quiet: { on: true }, hideRead: true, lang: 'en' }));
+  await ok(getDoc(doc(a, 'settings/a'))); await no(getDoc(doc(b, 'settings/a'))); await no(setDoc(doc(b, 'settings/a'), { blocked: [] }));
+  await no(setDoc(doc(a, 'settings/a'), { lang: 'xx' })); await no(setDoc(doc(a, 'settings/a'), { admin: true }));
+});
+test('a blocked person cannot send, edit, react, type or touch the chat; unblocking restores it', async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    await setDoc(doc(c.firestore(), 'settings/a'), { blocked: ['b'] });
+    await setDoc(doc(c.firestore(), M, 'theirs'), { text: 'hi', senderId: 'b', type: 'text', time: Timestamp.now(), readBy: ['b'] });
+  });
+  await no(addDoc(collection(b, M), msg('b')));
+  await no(updateDoc(doc(b, M, 'theirs'), { text: 'new', editedAt: serverTimestamp() }));
+  await no(updateDoc(doc(b, M, 'm'), { 'reactions.b': '👍' }));
+  await no(updateDoc(doc(b, 'conversations/a_b'), { lastMsg: 'ha' }));
+  await no(setDoc(doc(b, 'conversations/a_b/typing/b'), { isTyping: true }));
+  await ok(getDoc(doc(b, M, 'm')));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'settings/a'), { blocked: [] }));
+  await ok(addDoc(collection(b, M), msg('b')));
+});
+test('a text message can be edited by its sender for 15 minutes only, and is marked', async () => {
+  await env.withSecurityRulesDisabled(async c => {
+    const d = c.firestore();
+    await setDoc(doc(d, M, 'new'), { text: 'hi', senderId: 'a', type: 'text', time: Timestamp.now(), readBy: ['a'] });
+    await setDoc(doc(d, M, 'old'), { text: 'hi', senderId: 'a', type: 'text', time: Timestamp.fromMillis(Date.now() - 16 * 60000), readBy: ['a'] });
+  });
+  const edit = (db, id, extra = {}) => updateDoc(doc(db, M, id), { text: 'fixed', editedAt: serverTimestamp(), ...extra });
+  await no(edit(b, 'new')); await no(edit(a, 'old')); await no(updateDoc(doc(a, M, 'new'), { text: 'silent change' }));
+  await no(edit(a, 'new', { senderId: 'b' }));
+  await ok(edit(a, 'new'));
+});
+test('a profile photo must be from the owner folder', async () => {
+  const url = u => `https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2F${u}%2F1.jpg?alt=media`;
+  await ok(updateDoc(doc(a, 'users/a'), { about: 'hi', photo: url('a') }));
+  await no(updateDoc(doc(a, 'users/a'), { photo: url('b') })); await no(updateDoc(doc(a, 'users/a'), { photo: 'https://evil.example/x.jpg' }));
+  await no(updateDoc(doc(a, 'users/a'), { about: 'x'.repeat(141) }));
+});
