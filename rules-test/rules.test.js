@@ -91,6 +91,14 @@ test('forged or oversized messages are refused', async () => {
   ];
   for (const m of bad) await no(addDoc(collection(b, M), m));
 });
+test('the other side may only add their own delivery mark', async () => {
+  const b = as('b');
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: ['a'] }));
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: arrayUnion('a', 'b') }));
+  await ok(updateDoc(doc(b, M, 'm'), { deliveredTo: arrayUnion('b') }));
+  await no(updateDoc(doc(b, M, 'm'), { deliveredTo: [] }));
+});
+
 test('the other side may only add their own read mark and reaction', async () => {
   await no(updateDoc(doc(b, M, 'm'), { 'reactions.a': '👍' }));
   await no(updateDoc(doc(b, M, 'm'), { readBy: ['b'] }));

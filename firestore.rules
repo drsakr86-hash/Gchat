@@ -72,6 +72,12 @@ service cloud.firestore {
             && request.resource.data.get('readBy', []).toSet()
                  .difference(resource.data.get('readBy', []).toSet()).hasOnly([uid()]);
         }
+        // Delivery receipts: the same, you may only add yourself.
+        function deliveredOk() {
+          return request.resource.data.get('deliveredTo', []).hasAll(resource.data.get('deliveredTo', []))
+            && request.resource.data.get('deliveredTo', []).toSet()
+                 .difference(resource.data.get('deliveredTo', []).toSet()).hasOnly([uid()]);
+        }
         // Reactions: you may only set or remove your own.
         function reactionsOk() {
           return request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {}))
@@ -101,8 +107,8 @@ service cloud.firestore {
                'disappearAt', 'expireAt', 'imageUrl', 'audioUrl', 'duration', 'fileUrl', 'fileName', 'fileSize'])
           && validContent(request.resource.data)
           && (!('expireAt' in request.resource.data) || request.resource.data.expireAt is timestamp);
-        allow update: if isMember() && readByOk() && reactionsOk()
-          && (changed().hasOnly(['readBy', 'reactions']) || deletionOk());
+        allow update: if isMember() && readByOk() && deliveredOk() && reactionsOk()
+          && (changed().hasOnly(['readBy', 'deliveredTo', 'reactions']) || deletionOk());
         allow delete: if isMember() && resource.data.senderId == uid();
       }
       match /typing/{userId} {

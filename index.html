@@ -130,7 +130,8 @@ body.light-mode .msgs{background:#ede0e0}
 .typing-bar{padding:4px 16px;font-size:11px;color:var(--accent);height:20px;flex-shrink:0}
 
 /* MESSAGE ROW — direction:ltr so me=RIGHT, them=LEFT always */
-.mrow{display:flex;align-items:flex-end;gap:7px;animation:msgPop .25s cubic-bezier(.34,1.56,.64,1) both;position:relative;margin-bottom:2px;direction:ltr;}
+.mrow{display:flex;align-items:flex-end;gap:7px;position:relative;margin-bottom:2px;direction:ltr;}
+.mrow.new{animation:msgPop .25s cubic-bezier(.34,1.56,.64,1) both}
 @keyframes msgPop{from{opacity:0;transform:translateY(10px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 .mrow.me{flex-direction:row-reverse;justify-content:flex-start;padding-left:48px}
 .mrow.them{flex-direction:row;justify-content:flex-start;padding-right:48px}
@@ -142,14 +143,22 @@ body.light-mode .msgs{background:#ede0e0}
 .mrow.them .mb{background:var(--msg-them);color:var(--text);border-radius:7.5px 7.5px 7.5px 0;box-shadow:0 1px 2px rgba(0,0,0,0.3);position:relative;margin-left:4px}
 .mrow.them .mb::after{content:"";position:absolute;bottom:0;left:-7px;width:0;height:0;border-right:8px solid var(--msg-them);border-bottom:8px solid transparent}
 .mt{display:none}
-.msg-meta{float:left;margin-top:2px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:rgba(233,237,239,0.55);direction:ltr;white-space:nowrap;margin-right:-2px;vertical-align:bottom}
+.msg-meta{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:2px;font-size:11px;line-height:1;color:rgba(233,237,239,0.6);direction:ltr;white-space:nowrap}
+.mtext{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start}
+.mtext.big{font-size:34px;line-height:1.3}
+.day-sep{align-self:center;position:relative;z-index:1;margin:10px 0 6px;padding:3px 12px;border-radius:8px;font-size:12px;font-weight:600;direction:rtl;background:#2a1414;color:rgba(233,237,239,0.75)}
+body.light-mode .day-sep{background:#fff;color:#667781;box-shadow:0 1px 2px rgba(0,0,0,0.12)}
 .mrow.them .msg-meta{color:rgba(134,150,160,0.85)}
 .mimg{max-width:100%;max-height:200px;border-radius:10px;display:block;cursor:pointer;object-fit:cover}
 .mimg-b{padding:3px!important}
 
 /* TICKS */
-.tick-sent{color:rgba(255,255,255,0.4)}
-.tick-read{color:#fc8181}
+.ticks{display:inline-flex}
+.ticks svg{width:17px;height:11px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tick-pending{font-size:10px}
+.tick-sent,.tick-delivered{color:rgba(255,255,255,0.5)}
+.tick-read{color:#8fe3ff}
+.tick-read svg{stroke-width:2.2}
 
 /* REPLY PREVIEW in bubble */
 .reply-ref{background:rgba(255,255,255,0.08);border-right:3px solid rgba(255,255,255,0.4);border-radius:6px;padding:5px 8px;margin-bottom:5px;font-size:11px;color:rgba(255,255,255,0.6);cursor:pointer}
@@ -414,7 +423,7 @@ body.light-mode .emj-panel{background:#fff}
           <div style="display:flex;align-items:center;gap:6px">
             <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" title="تغيير الثيم">🌙</button>
             <div class="user-av" id="my-av" onclick="toggleUserMenu()"><span id="my-av-l">؟</span>
-            <div class="logout-btn" id="user-menu" style="flex-direction:column;gap:4px;padding:8px;width:150px;left:auto;right:0;transform:none">
+            <div class="logout-btn" id="user-menu" style="flex-direction:column;gap:4px;padding:8px;width:170px;left:0;right:auto;transform:none">
               <button onclick="event.stopPropagation();openChangePwd()" style="width:100%;padding:7px;border:none;background:rgba(108,99,255,0.15);color:var(--accent);border-radius:7px;font-family:Cairo,sans-serif;font-size:12px;cursor:pointer">🔑 تغيير كلمة السر</button>
               <button onclick="event.stopPropagation();doLogout()" style="width:100%;padding:7px;border:none;background:rgba(255,101,132,0.1);color:#ff6584;border-radius:7px;font-family:Cairo,sans-serif;font-size:12px;cursor:pointer">🚪 خروج</button>
             </div>
@@ -486,10 +495,10 @@ body.light-mode .emj-panel{background:#fff}
           <div class="inp-row2" style="align-items:center">
             <button class="inp-btn" onclick="toggleEmj()" id="emj-btn" title="إيموجي">😊</button>
             <button class="inp-btn" onclick="document.getElementById('fa').click()" title="مرفق">📎</button>
-            <textarea class="txt-inp" id="txt" placeholder="اكتب رسالة..." rows="1" onkeydown="handleKey(event)" oninput="handleTyping(this)" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text"></textarea>
+            <textarea class="txt-inp" id="txt" placeholder="اكتب رسالة..." rows="1" onkeydown="handleKey(event)" oninput="handleTyping(this)" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" dir="auto" inputmode="text"></textarea>
             <button class="inp-btn" onclick="openCamera()" title="كاميرا" id="cam-btn">📷</button>
             <button class="inp-btn" id="mic-btn" onmousedown="startVoice()" onmouseup="stopVoice()" ontouchstart="event.preventDefault();startVoice()" ontouchend="stopVoice()" title="تسجيل صوتي">🎤</button>
-            <button class="snd-btn" onclick="send()" id="snd-btn">➤</button>
+            <button class="snd-btn" onpointerdown="event.preventDefault()" onclick="send()" id="snd-btn">➤</button>
           </div>
         </div>
       </div>
@@ -1110,6 +1119,7 @@ function loadCvs(){
       const data=d.data(),oid=data.members.find(m=>m!==me.uid);
       const ud=await getDoc(doc(db,'users',oid));
       if(ud.exists())cvs.push({id:d.id,...data,ou:ud.data()});
+      fetchDelivered(d.id,data);
     }
     cvs.sort((a,b)=>(b.lastTime?.seconds||0)-(a.lastTime?.seconds||0));
     allCvs=cvs;renderCvs(cvs);
@@ -1216,6 +1226,7 @@ window.openChat=async(cid,oid)=>{
     lastId=last?last.id:null;
     shownMsgs=msgs;
     showMsgs();
+    markDelivered(cid,msgs);
     markRead();
   });
 };
@@ -1223,6 +1234,22 @@ window.openChat=async(cid,oid)=>{
 function clearUnread(cid,cv){
   if(!document.hidden&&cv.unreadCount?.[me.uid]>0)
     updateDoc(doc(db,'conversations',cid),{[`unreadCount.${me.uid}`]:0}).catch(()=>{});
+}
+// "وصلت": التطبيق استلم الرسالة، حتى لو المحادثة مش مفتوحة
+function markDelivered(cid,msgs){
+  msgs.filter(m=>m.senderId!==me.uid&&m.time&&!m.deliveredTo?.includes(me.uid)&&!m.readBy?.includes(me.uid)&&!expired(m)).forEach(m=>{
+    updateDoc(doc(db,'conversations',cid,'messages',m.id),{deliveredTo:arrayUnion(me.uid)}).catch(()=>{});
+  });
+}
+const deliveredSeen={};
+async function fetchDelivered(cid,cv){
+  const unread=cv.unreadCount?.[me.uid]||0,key=`${unread}:${cv.lastTime?.toMillis?.()}`;
+  if(!unread||deliveredSeen[cid]===key)return;
+  deliveredSeen[cid]=key;
+  try{
+    const snap=await getDocs(query(collection(db,'conversations',cid,'messages'),orderBy('time','asc'),limitToLast(Math.min(unread,100))));
+    markDelivered(cid,snap.docs.map(d=>({id:d.id,...d.data()})));
+  }catch(e){delete deliveredSeen[cid];}
 }
 // "اتقرت" بس لو التطبيق قدامك فعلاً
 function markRead(){
@@ -1251,23 +1278,30 @@ function renderMsgs(msgs){
   const wrap=document.getElementById('msgs');
   setupCtxMsgData(msgs);
   if(!msgs.length){wrap.innerHTML='<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">ابدأ المحادثة! 👋</div>';return;}
-  wrap.innerHTML=msgs.map((m,i)=>{
-    if(m.deleted)return`<div class="mrow ${m.senderId===me.uid?'me':'them'}" style="animation-delay:${i*.01}s">
+  // لو بتقرا رسائل قديمة، تحديث العلامات ما يرجعكش لآخر المحادثة
+  const oldTop=wrap.scrollTop,nearEnd=wrap.scrollHeight-oldTop-wrap.clientHeight<120;
+  const shown=new Set([...wrap.querySelectorAll('.mrow[data-id]')].map(r=>r.dataset.id));
+  const last=msgs[msgs.length-1],sentNow=shown.size&&!shown.has(last.id)&&last.senderId===me.uid;
+  let day='';
+  wrap.innerHTML=msgs.map(m=>{
+    const date=m.time?m.time.toDate():new Date();
+    let sep='';
+    if(date.toDateString()!==day){day=date.toDateString();sep=`<div class="day-sep">${dayLabel(date)}</div>`;}
+    const fresh=shown.size&&!shown.has(m.id)?' new':'';
+    if(m.deleted)return sep+`<div class="mrow ${m.senderId===me.uid?'me':'them'}" data-id="${esc(m.id)}">
       <div style="font-size:12px;color:var(--muted);font-style:italic;padding:4px 10px">🚫 تم حذف هذه الرسالة</div></div>`;
 
-    const isMe=m.senderId===me.uid,time=m.time?fmt(m.time.toDate()):'';
+    const isMe=m.senderId===me.uid,time=fmtClock(date);
     const color=isMe?gc(me.uid):gc(otherUser?.uid||'x');
     const letter=isMe?gl(me.displayName||me.email):gl(otherUser?.name);
     const av=`<div class="mav" style="background:${color}22;color:${color}">${esc(letter)}</div>`;
     const id=esc(m.id),mb=`id="msg-${id}" data-msg="${id}" oncontextmenu="showCtx(event,this.dataset.msg)" ontouchstart="touchCtx(event,this.dataset.msg)"`;
 
-    // ticks
+    // ✓ اترسلت · ✓✓ باهتين وصلت · ✓✓ واضحين اتقرت
     let tickHtml='';
     if(isMe){
-      const isRead=m.readBy&&m.readBy.includes(otherUser?.uid);
-      tickHtml=isRead
-        ?`<span class="tick-read">✓✓</span>`
-        :`<span class="tick-sent">✓</span>`;
+      const st=m.readBy?.includes(otherUser?.uid)?'read':m.deliveredTo?.includes(otherUser?.uid)?'delivered':m.time?'sent':'pending';
+      tickHtml=tick(st);
     }
 
     // disappear badge
@@ -1277,7 +1311,7 @@ function renderMsgs(msgs){
       if(left>0)disapHtml=`<span class="disappear-badge">⏱️${fmtSecs(left)}</span>`;
     }
 
-        const te=`<span class="msg-meta">&nbsp;&nbsp;<span style="unicode-bidi:plaintext;direction:ltr;display:inline-block">${time}</span>${tickHtml}</span>`;
+        const te=`<span class="msg-meta">${disapHtml}<span style="unicode-bidi:plaintext">${time}</span>${tickHtml}</span>`;
     // reply ref
     let replyHtml='';
     if(m.replyTo){
@@ -1325,10 +1359,11 @@ function renderMsgs(msgs){
           </div>
         </div></div>`;
     }else{
-      bubble=`<div class="mb" ${mb}>${replyHtml}${esc(m.text)}${te}</div>`;
+      const big=/^(?:\p{Extended_Pictographic}|\uFE0F|\u200D){1,8}$/u.test(m.text||'')?' big':'';
+      bubble=`<div class="mb" ${mb}>${replyHtml}<div class="mtext${big}" dir="auto">${esc(m.text)}</div>${te}</div>`;
     }
 
-    return`<div class="mrow ${isMe?'me':'them'}" style="animation-delay:${i*.01}s" data-id="${id}">
+    return sep+`<div class="mrow ${isMe?'me':'them'}${fresh}" data-id="${id}">
       ${!isMe?av:''}
       <div style="display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};flex:1;min-width:0;position:relative;">
         <div class="hover-reacts">
@@ -1342,7 +1377,7 @@ function renderMsgs(msgs){
       </div>
     </div>`;
   }).join('');
-  wrap.scrollTop=wrap.scrollHeight;
+  wrap.scrollTop=nearEnd||sentNow||!shown.size?wrap.scrollHeight:oldTop;
 }
 // أزرار الرسائل: البيانات بتتقري من الرسالة نفسها، مش مكتوبة جوه كود في الصفحة
 document.getElementById('msgs').addEventListener('click',e=>{
@@ -1579,7 +1614,8 @@ function upload(path,blob,failText,done){
     });
 }
 
-window.handleKey=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
+// على الموبايل زرار الإدخال بينزل سطر، والإرسال بزرار الإرسال
+window.handleKey=e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send();}};
 window.resize=el=>{
   // Use requestAnimationFrame to avoid layout thrashing on mobile
   requestAnimationFrame(()=>{
@@ -1873,11 +1909,22 @@ function fmtSize(bytes){
 }
 
 // ─── TIME FORMAT ───────────────────────────────────────────
-function fmt(date){
-  const now=new Date(),diff=now-date;
-  if(diff<86400000)return date.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
-  if(diff<604800000)return['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][date.getDay()];
-  return date.toLocaleDateString('ar-EG');
+const DAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function daysAgo(date){return Math.round((new Date().setHours(0,0,0,0)-new Date(date).setHours(0,0,0,0))/86400000);}
+function dayLabel(date){
+  const n=daysAgo(date);
+  if(n<=0)return'اليوم';
+  if(n===1)return'أمس';
+  if(n<7)return DAYS[date.getDay()];
+  return date.toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'});
+}
+function fmtClock(date){return date.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});}
+function fmt(date){return daysAgo(date)<=0?fmtClock(date):dayLabel(date);}
+function tick(st){
+  const label={pending:'جاري الإرسال',sent:'اترسلت',delivered:'وصلت',read:'اتقرت'}[st];
+  if(st==='pending')return`<span class="tick-pending" title="${label}">🕓</span>`;
+  const path=st==='sent'?'M4 6l3 3 6-7':'M1 6l3 3 6-7M8 8.5l.5.5 7-7';
+  return`<span class="ticks tick-${st}" title="${label}" aria-label="${label}"><svg viewBox="0 0 17 11"><path d="${path}"/></svg></span>`;
 }
 </script>
 </body>

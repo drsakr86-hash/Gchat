@@ -35,6 +35,8 @@ function emit(sub) {
   if (sub.first || changes.length) { sub.first = false; sub.prev = now; sub.cb(querySnap(keys, changes)); }
 }
 const flush = () => queueMicrotask(() => [...S.subs].forEach(emit));
+S.T = ms => new Ts(ms);
+S.poke = () => flush();
 export const onSnapshot = (ref, cb) => { const sub = { ref, cb, prev: new Map(), first: true }; S.subs.add(sub); queueMicrotask(() => S.subs.has(sub) && emit(sub)); return () => S.subs.delete(sub); };
 function apply(path, data, merge) {
   const out = merge ? structuredClonePlain(S.docs.get(path) || {}) : {};
