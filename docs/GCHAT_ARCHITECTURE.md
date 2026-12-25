@@ -18,7 +18,7 @@
 | `privateUserData/{uid}/fcmTokens/{deviceId}` | token, tokenHash, platform, authTime |
 | `fcmDevices/{deviceId}` | publicKey, uid, nonce (لا يُحذف) |
 | `fcmTokenOwners/{sha256}` | deviceId, uid |
-| `fcmRate/{uid}` | 30 تسجيلاً في الساعة |
+| `fcmRate/{uid}` | في الساعة: 30 طلباً تغيّر السجل، و300 طلب موقّع إجمالاً |
 
 `functions/device-auth.js` للتوقيع، و`functions/registry.js` للملكية. ترتيب حقول التوقيع في `index.html` يجب أن يطابق `device-auth.js`.
 

@@ -3,7 +3,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { createRegistry, MAX_DEVICES } from '../functions/registry.js';
+import { createRegistry, MAX_DEVICES, MAX_CALLS_PER_HOUR } from '../functions/registry.js';
 import { testDevice } from '../functions/device-fixture.js';
 
 const PROJECT = 'demo-gchat-registry';   // its own project: the rules tests clear theirs
@@ -69,4 +69,17 @@ test('dead token removal', async () => {
   const [t] = await reg.targets('alice', [], NOW);
   assert.equal(await reg.removeDead('alice', t.deviceId, t.tokenHash), true);
   assert.deepEqual(await list('alice'), []);
+});
+
+test('identical repeats leave room for a real change; parallel changes stop at the limit', async () => {
+  const d = await device();
+  const { nonce } = await join(d, 'alice', 't1');
+  for (let i = 0; i < 30; i++) assert.equal((await join(d, 'alice', 't1', nonce)).status, 'ok');
+  assert.equal((await join(d, 'alice', 't2', nonce)).status, 'ok');
+  const rate = (await db.doc('fcmRate/alice').get()).data();
+  assert.deepEqual([rate.count, rate.calls], [2, 32]);
+  assert.ok(rate.calls < MAX_CALLS_PER_HOUR);
+  await db.doc('fcmRate/bob').set({ windowStart: Date.now(), count: 29, calls: 29 });
+  const res = await Promise.all([join(await device(), 'bob', 'p1'), join(await device(), 'bob', 'p2'), join(await device(), 'bob', 'p3')]);
+  assert.equal(res.filter(r => r.status === 'ok').length, 1, JSON.stringify(res.map(r => r.status)));
 });

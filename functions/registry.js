@@ -5,13 +5,24 @@
 //   privateUserData/{uid}/fcmTokens/{deviceId} {token, tokenHash, platform, authTime, ...}   (the send list)
 //   fcmDevices/{deviceId}                      {publicKey, uid, tokenHash, platform, nonce}  (never deleted)
 //   fcmTokenOwners/{sha256(token)}             {deviceId, uid}
-//   fcmRate/{uid}                              {windowStart, count}
+//   fcmRate/{uid}                              {windowStart, count: changes, calls: all signed requests}
 import { randomBytes } from 'node:crypto';
 import { parse, keyMatchesDevice, signatureValid, registerPayload, releasePayload, sha256hex, BadRequest } from './device-auth.js';
 
 export const MAX_DEVICES = 20;
-export const MAX_REGISTRATIONS_PER_HOUR = 30;
+export const MAX_REGISTRATIONS_PER_HOUR = 30;   // requests that change the registry
+export const MAX_CALLS_PER_HOUR = 300;          // every signed request, repeats and refusals included
 const HOUR = 3600_000;
+const NEW_ACCOUNT_SECONDS = 60;
+
+// What Firebase Auth says about an account, from an Admin SDK UserRecord.
+export const sessionFrom = user => ({
+  disabled: !!user.disabled,
+  validSince: user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) / 1000 : 0,
+  createdAt: user.metadata && user.metadata.creationTime ? Date.parse(user.metadata.creationTime) / 1000 : 0
+});
+// Auth moves validSince forward on a password change or reset. A new account also has one, at its creation.
+const revoked = session => session.validSince > (session.createdAt || 0) + NEW_ACCOUNT_SECONDS;
 
 export function createRegistry({ db, project, now = () => new Date(), newNonce = () => randomBytes(16).toString('base64url') }) {
   const userRef = uid => db.doc(`privateUserData/${uid}`);
@@ -33,17 +44,6 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
     return nonce;
   }
 
-  async function takeRateSlot(uid) {
-    const ref = db.doc(`fcmRate/${uid}`);
-    return db.runTransaction(async tx => {
-      const snap = await tx.get(ref), t = now().getTime();
-      const cur = snap.exists && t - snap.data().windowStart < HOUR ? snap.data() : { windowStart: t, count: 0 };
-      if (cur.count >= MAX_REGISTRATIONS_PER_HOUR) return false;
-      tx.set(ref, { windowStart: cur.windowStart, count: cur.count + 1 });
-      return true;
-    });
-  }
-
   // uid and authTime come from the verified ID token, never from the request body.
   async function register(uid, authTime, data) {
     const r = parse(data, ['deviceId', 'publicKey', 'nonce', 'token', 'platform', 'signature']);
@@ -52,25 +52,35 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
     // The device id is the hash of this key, so the key in the request is the device's key.
     const payload = registerPayload({ project, deviceId: r.deviceId, nonce: r.nonce, uid, tokenHash, platform: r.platform });
     if (!signatureValid(r.publicKey, payload, r.signature)) throw new BadRequest('signature');
-    if (!(await takeRateSlot(uid))) return { status: 'rate' };
 
     const run = () => db.runTransaction(async tx => {
       const id = r.deviceId;
+      // Counted in the same transaction as the change itself, so parallel requests cannot pass the limit.
+      const rateRef = db.doc(`fcmRate/${uid}`), rateSnap = await tx.get(rateRef), t = now().getTime();
+      const rate = rateSnap.exists && t - rateSnap.data().windowStart < HOUR ? rateSnap.data() : { windowStart: t, count: 0, calls: 0 };
+      if ((rate.calls || 0) >= MAX_CALLS_PER_HOUR) return { status: 'rate' };
+      const full = rate.count >= MAX_REGISTRATIONS_PER_HOUR;
+      // Called once on every way out, after all reads.
+      const spend = changed => tx.set(rateRef, { windowStart: rate.windowStart, count: rate.count + (changed ? 1 : 0), calls: (rate.calls || 0) + 1 });
+      const tooMany = () => { spend(false); return { status: 'rate' }; };
       const [devSnap, owner, legacy, mine] = [
         await tx.get(deviceRef(id)), await tx.get(ownerRef(tokenHash)),
         await tx.get(db.collection('users').where('fcmTokens', 'array-contains', r.token)), await tx.get(userRef(uid))];
       const dev = devSnap.exists ? devSnap.data() : null;
       const nonceNow = dev ? dev.nonce : '';
 
-      // Nothing to change: answer without writing (also the answer to a repeated request).
+      // Nothing to change (also a repeated request): only the call is counted, not a change.
       if (dev && dev.uid === uid && dev.tokenHash === tokenHash && dev.platform === r.platform) {
         const rec = await tx.get(recordRef(uid, id));
         if (rec.exists) {
-          if (authTime > rec.data().authTime) tx.update(recordRef(uid, id), { authTime, updatedAt: now() });
+          const newer = authTime > rec.data().authTime;
+          if (newer && full) return tooMany();
+          if (newer) tx.update(recordRef(uid, id), { authTime, updatedAt: now() });
+          spend(newer);
           return { status: 'ok', nonce: nonceNow };
         }
       }
-      if (r.nonce !== nonceNow) return { status: 'conflict', nonce: nonceNow };
+      if (r.nonce !== nonceNow) { spend(false); return { status: 'conflict', nonce: nonceNow }; }
 
       const inLegacy = legacy.docs.length > 0;
       const foreignLegacy = legacy.docs.some(d => d.id !== uid);
@@ -93,6 +103,9 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
       }
 
       // ── writes ──
+      const writes = !refusal || !!prevUser || !!other;
+      if (writes && full) return tooMany();
+      spend(writes);
       if (refusal) {
         // A refused request must still not leave the previous account attached to this device.
         let nonce = nonceNow;
@@ -165,8 +178,8 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
   }
 
   // The tokens to send to one user: the new private records first, then old-list tokens
-  // that no registered device has claimed. `session` = {disabled, validSince} from Firebase Auth,
-  // or null if it could not be read (then the new records are skipped rather than trusted).
+  // that no registered device has claimed. `session` = {disabled, validSince, createdAt} from
+  // sessionFrom(), or null if it could not be read (then nothing is sent).
   async function targets(uid, legacyTokens, session) {
     const out = new Map();
     if (session && !session.disabled) {
@@ -177,7 +190,9 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
       }
     }
     const old = [...new Set(legacyTokens || [])].filter(t => typeof t === 'string' && t && !out.has(t));
-    if (old.length && !(session && session.disabled)) {
+    // Old-list tokens carry no sign-in time, so none of them can be told apart after a password change:
+    // once the account's sessions were revoked, or if that cannot be checked, none is used.
+    if (old.length && session && !session.disabled && !revoked(session)) {
       const owners = await db.getAll(...old.map(t => ownerRef(sha256hex(t))));
       old.forEach((t, i) => { if (!owners[i].exists) out.set(t, { token: t, platform: 'unknown' }); });
     }

@@ -10,7 +10,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { recipients, deliver } from './notify.js';
 import { messageFiles } from './cleanup.js';
-import { createRegistry } from './registry.js';
+import { createRegistry, sessionFrom } from './registry.js';
 import { BadRequest } from './device-auth.js';
 import { createLimiter } from './limiter.js';
 
@@ -52,11 +52,11 @@ export const releaseDevice = onCall(CALL, req => {
 });
 
 // Devices signed in before a password change (or of a disabled account) stop receiving.
-// null = could not be read: the private device records are then skipped rather than trusted.
+// null = could not be read: nothing is then sent to this user (old-list tokens included).
 async function sessionOf(uid) {
   try {
     const user = await getAuth().getUser(uid);
-    return { disabled: user.disabled, validSince: user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) / 1000 : 0 };
+    return sessionFrom(user);
   } catch (e) {
     logger.warn('session check failed', { code: e.code });
     return e.code === 'auth/user-not-found' ? { disabled: true, validSince: 0 } : null;

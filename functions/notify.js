@@ -16,14 +16,16 @@ export function recipients(conversation, msg) {
   return msg.senderId && members.includes(msg.senderId) ? members.filter(m => m !== msg.senderId) : [];
 }
 
-// `generic` hides the sender and the text. Only a registered web device gets them: the Android app
-// shows whatever arrives without knowing who is signed in, and an old-list token could be either.
+// `generic` carries only the fixed title and body: no text, no sender, no chat, no account id.
+// Details go to registered web devices only: the Android app shows whatever arrives without
+// knowing who is signed in, and an old-list token could be either.
 export function buildPush({ tokens, senderName, msg, chatId, recipientUid, generic = false }) {
-  const shown = generic ? { title: 'Gchat', body: 'رسالة جديدة' }
-    : { title: cut(senderName, 60) || 'رسالة جديدة', body: messageText(msg) };
+  const data = generic ? { title: 'Gchat', body: 'رسالة جديدة' }
+    : { title: cut(senderName, 60) || 'رسالة جديدة', body: messageText(msg), chatId, senderId: msg.senderId,
+      ...(recipientUid ? { recipientUid } : {}) };
   return {
     tokens,
-    data: { ...shown, chatId, senderId: msg.senderId, ...(recipientUid ? { recipientUid } : {}) },
+    data,
     webpush: { headers: { Urgency: 'high', TTL: '86400' } },
     android: { priority: 'high', ttl: 86400000 }   // a waiting push expires after a day, not four weeks
   };

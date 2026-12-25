@@ -48,9 +48,10 @@ test('only registered web devices get name and text; Android and unknown do not'
   const by = Object.fromEntries(f.sent.flatMap(m => m.tokens.map(t => [t, m])));
   assert.deepEqual(Object.keys(by).sort(), ['and1', 'old1', 'web1']);
   assert.equal(f.sent.flatMap(m => m.tokens).length, 3);   // each token once
-  assert.deepEqual([by.and1.data.title, by.and1.data.body, by.and1.data.recipientUid], ['Gchat', 'رسالة جديدة', 'bob']);
+  assert.deepEqual(by.and1.data, { title: 'Gchat', body: 'رسالة جديدة' });
   assert.ok(!JSON.stringify(by.and1).includes('secret') && !JSON.stringify(by.and1).includes('Alice'));
-  assert.deepEqual([by.old1.data.title, by.old1.data.body, by.old1.data.recipientUid], ['Gchat', 'رسالة جديدة', 'bob']);
+  assert.deepEqual(by.old1.data, { title: 'Gchat', body: 'رسالة جديدة' });
+  assert.deepEqual([by.web1.data.chatId, by.web1.data.senderId, by.web1.data.recipientUid], ['a_b', 'alice', 'bob']);
   assert.deepEqual([by.web1.data.title, by.web1.data.body], ['Alice', 'secret']);
   assert.equal(by.web1.android.ttl, 86400000);
 });
@@ -85,8 +86,19 @@ test('an unknown or missing platform never receives message content, whatever th
     await deliver({ ...f.args, msg: { ...msg, senderId: 'alice' } });
     assert.equal(f.sent.length, 1);
     assert.deepEqual(f.sent[0].tokens, ['u', 'n', 'w']);
-    assert.deepEqual([f.sent[0].data.title, f.sent[0].data.body], ['Gchat', 'رسالة جديدة']);
+    assert.deepEqual(f.sent[0].data, { title: 'Gchat', body: 'رسالة جديدة' });
     assert.ok(!/secret|Alice|📷|🎤|📎/.test(JSON.stringify(f.sent[0])));
     assert.equal(f.sent[0].notification, undefined);   // data only: nothing is drawn by FCM itself
+  }
+});
+
+test('Android, unknown and missing platform learn nothing about the chat or the people', async () => {
+  for (const platform of ['android', 'unknown', undefined]) {
+    const f = fakes([{ token: 't', platform }]);
+    await deliver({ ...f.args, uid: 'uid-recipient', chatId: 'uid-recipient_uid-sender', senderName: 'Alice',
+      msg: { type: 'text', text: 'secret', senderId: 'uid-sender' } });
+    const { tokens, ...rest } = f.sent[0];
+    assert.deepEqual(rest.data, { title: 'Gchat', body: 'رسالة جديدة' });
+    assert.ok(!/uid-|secret|Alice|chatId|senderId|recipientUid/.test(JSON.stringify(rest)));
   }
 });

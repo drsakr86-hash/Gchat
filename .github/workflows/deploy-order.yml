@@ -1,10 +1,18 @@
 name: Functions must be live before the client
 # Fails a pull request to main while registerDevice and releaseDevice are not deployed:
 # merging publishes the site, and the new client depends on them. It only reads; it deploys nothing.
+#
+# This is a smoke test, not proof that client and functions match. It only sees that both names
+# answer and refuse an empty request (400 and 401). It does NOT check which version is deployed,
+# the request fields or signatures, notifyNewMessage, Firestore rules, IAM, or that a real
+# registration succeeds. An old or broken deployment can pass it, and throttling (429) can fail it.
+# It runs only for pull requests touching the files below, does not stop a direct push, and blocks
+# a merge only if branch protection requires it (a required check with `paths` stays pending on
+# other pull requests).
 on:
   pull_request:
     branches: [main]
-    paths: ['index.html', '.github/workflows/deploy-order.yml']
+    paths: ['index.html', 'firebase-messaging-sw.js', '.github/workflows/deploy-order.yml']
 permissions: {}
 jobs:
   check:

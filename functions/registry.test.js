@@ -2,7 +2,7 @@
 // Firestore emulator by rules-test/registry.emulator.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRegistry, MAX_DEVICES } from './registry.js';
+import { createRegistry, MAX_DEVICES, MAX_CALLS_PER_HOUR } from './registry.js';
 import { deliver } from './notify.js';
 import { sha256hex } from './device-auth.js';
 import { memoryDb } from './memory-db.js';
@@ -163,7 +163,7 @@ test('password change, disabled account or unreadable session', async () => {
   await s.join(mine, 'alice', 'mine', m.nonce, 'web', 300);   // signed in again after the change
   assert.deepEqual(await s.sendList('alice', ['lost'], { disabled: false, validSince: 200 }), ['mine']);
   assert.deepEqual(await s.sendList('alice', ['old'], { disabled: true, validSince: 0 }), []);
-  assert.deepEqual(await s.sendList('alice', ['old', 'mine'], null), ['old']);
+  assert.deepEqual(await s.sendList('alice', ['old', 'mine'], null), []);
 });
 
 test('dead token removal is exact, and the device can come back', async () => {
@@ -178,12 +178,64 @@ test('dead token removal is exact, and the device can come back', async () => {
   assert.deepEqual(await s.sendList('alice'), ['t2']);
 });
 
-test('30 registrations an hour per account', async () => {
+test('30 identical registrations do not use up the changes: a new token is still accepted', async () => {
   const s = setup(), d = await testDevice();
-  for (let i = 0; i < 30; i++) assert.equal((await s.join(d, 'alice', 't1')).status, 'ok');
-  assert.equal((await s.join(d, 'alice', 't1')).status, 'rate');
+  let nonce = (await s.join(d, 'alice', 't1')).nonce;
+  for (let i = 0; i < 30; i++) assert.equal((await s.join(d, 'alice', 't1', nonce)).status, 'ok');
+  assert.equal(s.docs.get('fcmRate/alice').count, 1);
+  assert.equal((await s.join(d, 'alice', 't2', nonce)).status, 'ok');
+  assert.deepEqual(await s.sendList('alice'), ['t2']);
+});
+
+test('30 changes an hour; repeats still answer, and nothing changes once the limit is hit', async () => {
+  const s = setup(), d = await testDevice();
+  let nonce = '';
+  for (let i = 0; i < 30; i++) ({ nonce } = await s.join(d, 'alice', 't' + i, nonce));
+  assert.equal((await s.join(d, 'alice', 'one-more', nonce)).status, 'rate');
+  assert.equal((await s.join(d, 'alice', 't29', nonce, 'web', 200)).status, 'rate');   // a newer sign-in is a change too
+  assert.equal((await s.join(d, 'alice', 't29', nonce)).status, 'ok');
+  assert.deepEqual(await s.sendList('alice'), ['t29']);
   s.pass(3600_001);
-  assert.equal((await s.join(d, 'alice', 't1')).status, 'ok');
+  assert.equal((await s.join(d, 'alice', 'one-more', nonce)).status, 'ok');
+});
+
+test('every signed request counts towards a ceiling, then nothing more is written', async () => {
+  const s = setup(), d = await testDevice();
+  const first = await d.register('alice', 't1');
+  await s.reg.register('alice', 100, first);
+  for (let i = 1; i < MAX_CALLS_PER_HOUR; i++) assert.equal((await s.reg.register('alice', 100, first)).status, 'ok');
+  const writes = s.writes();
+  assert.equal((await s.reg.register('alice', 100, first)).status, 'rate');
+  assert.equal(s.writes(), writes);
+  s.pass(3600_001);
+  assert.equal((await s.reg.register('alice', 100, first)).status, 'ok');
+});
+
+test('parallel changes cannot pass the limit', async () => {
+  const s = setup();
+  await s.db.doc('fcmRate/alice').set({ windowStart: Date.parse('2026-12-25T00:00:00Z'), count: 29, calls: 29 });
+  const res = await Promise.all([1, 2, 3].map(async i => s.join(await testDevice(), 'alice', 'p' + i)));
+  assert.deepEqual(res.map(r => r.status).sort(), ['ok', 'rate', 'rate']);
+  assert.equal((await s.sendList('alice')).length, 1);
+});
+
+test('old-list tokens stop at a password change, a disabled account or an unreadable session', async () => {
+  const s = setup(), created = 1000, session = over => ({ disabled: false, validSince: created, createdAt: created, ...over });
+  assert.deepEqual(await s.sendList('alice', ['old'], session()), ['old']);                          // never changed
+  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: created + 60 })), ['old']);
+  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: created + 61 })), []);   // changed or reset
+  assert.deepEqual(await s.sendList('alice', ['old'], session({ validSince: 0 })), ['old']);
+  assert.deepEqual(await s.sendList('alice', ['old'], { disabled: false, validSince: 500 }), []);    // creation time unknown
+  assert.deepEqual(await s.sendList('alice', ['old'], session({ disabled: true })), []);
+  assert.deepEqual(await s.sendList('alice', ['old'], null), []);
+});
+
+test('after a password change a re-registered device is served and the old list is not', async () => {
+  const s = setup(), d = await testDevice(), session = { disabled: false, validSince: 500, createdAt: 10 };
+  const a = await s.join(d, 'alice', 'mine', '', 'web', 100);
+  assert.deepEqual(await s.sendList('alice', ['old', 'mine'], session), []);
+  await s.join(d, 'alice', 'mine', a.nonce, 'web', 600);
+  assert.deepEqual(await s.sendList('alice', ['old', 'mine'], session), ['mine']);
 });
 
 test('the old list is never written by the registry', async () => {
