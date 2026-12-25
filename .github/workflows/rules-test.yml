@@ -1,4 +1,4 @@
-name: Firestore rules test
+name: Security rules test
 on:
   push:
     paths: ['firestore.rules', 'storage.rules', 'rules-test/**', '.github/workflows/rules-test.yml']
