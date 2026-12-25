@@ -88,7 +88,7 @@ body.light-mode .search-box input{background:rgba(0,0,0,0.04)}
 .search-box input:focus{border-color:var(--accent)}
 .search-box span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:13px}
 .contacts{flex:1;overflow-y:auto;padding:4px 0}
-.ci{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer;transition:.15s;border-right:none;border-bottom:1px solid rgba(134,150,160,0.08);position:relative}
+.ci{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer;transition:.15s;border-right:none;border-bottom:1px solid rgba(134,150,160,0.08);position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .ci:hover{background:rgba(220,38,38,0.06)}
 .ci.active{background:rgba(220,38,38,0.1);border-right:3px solid var(--accent)}
 .ci-av{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;position:relative}
@@ -293,15 +293,15 @@ body.light-mode .emj-panel{background:#fff}
 /* MODAL */
 .modal-ov{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:none;align-items:center;justify-content:center;z-index:200;backdrop-filter:blur(4px)}
 .modal-ov.show{display:flex}
-.modal{background:rgba(31,13,13,0.95);backdrop-filter:blur(20px);border:1px solid rgba(220,38,38,0.15);border-radius:20px;padding:26px;width:340px;max-width:92vw;animation:ctxIn .2s ease}
-.modal h3{font-size:16px;font-weight:700;margin-bottom:14px;color:#fff}
+.modal{background:var(--card);color:var(--text);max-height:90vh;overflow-y:auto;backdrop-filter:blur(20px);border:1px solid rgba(220,38,38,0.15);border-radius:20px;padding:26px;width:340px;max-width:92vw;animation:ctxIn .2s ease}
+.modal h3{font-size:16px;font-weight:700;margin-bottom:14px;color:var(--text)}
 .modal p{font-size:12px;color:var(--muted);margin-bottom:12px}
 .modal input{width:100%;padding:11px 14px;background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:11px;color:var(--text);font-family:'Cairo',sans-serif;font-size:14px;outline:none;margin-bottom:12px;direction:ltr;transition:.2s}
 .modal input:focus{border-color:var(--accent)}
 .modal-btns{display:flex;gap:8px}
 .modal-btns button{flex:1;padding:11px;border:none;border-radius:11px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:.2s}
-.m-cancel{background:rgba(255,255,255,0.07);color:var(--muted)}
-.m-cancel:hover{background:rgba(255,255,255,0.12)}
+.m-cancel{background:rgba(128,128,128,0.16);color:var(--text)}
+.m-cancel:hover{background:rgba(128,128,128,0.26)}
 .m-ok{background:linear-gradient(135deg,var(--accent),#c53030);color:#fff}
 .m-ok:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(220,38,38,0.3)}
 .m-err{font-size:12px;color:var(--accent2);margin-bottom:8px;display:none}
@@ -1186,6 +1186,8 @@ function loadCvs(){
 
 function renderCvs(cvs){
   const el=document.getElementById('contacts');
+  // محادثة «اتحذفت عندي» تفضل مخفية لحد ما توصل رسالة جديدة
+  cvs=cvs.filter(c=>!(c.lastTime&&c.hiddenPreview?.[me.uid]===`gone:${c.lastTime.toMillis()}`));
   if(!cvs.length){el.innerHTML='<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">لا توجد محادثات<br><small>ابدأ محادثة جديدة 👆</small></div>';return;}
   el.innerHTML=cvs.map(c=>{
     const u=c.ou,color=gc(u.uid),time=c.lastTime?fmt(c.lastTime.toDate()):'';
@@ -1195,7 +1197,7 @@ function renderCvs(cvs){
     return`<div class="ci ${chatId===c.id?'active':''}" data-cid="${esc(c.id)}" data-uid="${esc(u.uid)}">
       <div class="ci-av" style="background:${color}22;border:2px solid ${color}44;color:${color}">${u.group?'👥':esc(gl(u.name))}<div class="ci-dot"></div></div>
       <div class="ci-info">
-        <div class="ci-name" style="${hasUnread?'color:#fff;font-weight:900':''}">${esc(u.name)}</div>
+        <div class="ci-name" style="${hasUnread?'font-weight:900':''}">${esc(u.name)}</div>
         <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${esc(c.hiddenPreview?.[me.uid]&&c.hiddenPreview[me.uid]===c.lastTime?.toMillis()?'':c.lastMsg||'ابدأ المحادثة...')}</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
@@ -1207,7 +1209,46 @@ function renderCvs(cvs){
 }
 
 window.filterC=q=>renderCvs(allCvs.filter(c=>String(c.ou.name||'').includes(q)||String(c.ou.email||'').includes(q)));
-document.getElementById('contacts').addEventListener('click',e=>{
+// ضغطة مطوّلة (أو كليك يمين) على محادثة في القائمة = خيارات الحذف
+let holdTimer=null,held=false,holdAt=null;
+const contactsEl=document.getElementById('contacts');
+const endHold=()=>{clearTimeout(holdTimer);holdTimer=null;};
+async function listMenu(cid){
+  const c=allCvs.find(x=>x.id===cid);
+  if(!c||askDone)return;
+  const group=c.ou.group,leave=group&&c.admin!==me.uid;
+  const label=leave?'🚪 الخروج من المجموعة':group?'🗑️ حذف المجموعة للجميع':'🗑️ حذف المحادثة عند الطرفين';
+  const pick=await ask(c.ou.name,'',[{label:'حذف المحادثة عندي بس',value:'mine'},{label,value:'yes',danger:true}]);
+  if(!pick)return;
+  if(pick==='mine')return removeForMe(cid);
+  const text=leave?'مش هتشوف رسائلها بعد كده.':group?'كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.':'كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.';
+  const title=leave?'الخروج من المجموعة؟':group?'حذف المجموعة؟':'حذف المحادثة؟';
+  if(!await ask(title,text,[{label:leave?'خروج':'حذف نهائي',value:'yes',danger:true}]))return;
+  if(!leave||!c.members.some(u=>u!==me.uid))return deleteWholeChat(cid);
+  try{
+    if(chatId===cid)stopChatListeners();
+    await updateDoc(doc(db,'conversations',cid),{members:arrayRemove(me.uid)});
+    if(chatId===cid)goBack();
+  }catch(e){console.warn('leave',e.code);showNotif('تعذر الخروج من المجموعة','error');}
+}
+function fireHold(row){endHold();held=true;listMenu(row.dataset.cid);}
+contactsEl.addEventListener('pointerdown',e=>{
+  held=false;endHold();
+  const row=e.target.closest('.ci');
+  if(!row||e.button!==0)return;
+  holdAt=[e.clientX,e.clientY];
+  holdTimer=setTimeout(()=>fireHold(row),500);
+});
+contactsEl.addEventListener('pointermove',e=>{if(holdTimer&&Math.hypot(e.clientX-holdAt[0],e.clientY-holdAt[1])>10)endHold();});
+['pointerup','pointercancel','pointerleave','scroll'].forEach(n=>contactsEl.addEventListener(n,endHold));
+contactsEl.addEventListener('contextmenu',e=>{
+  const row=e.target.closest('.ci');
+  if(!row)return;
+  e.preventDefault();
+  if(!held)fireHold(row);
+});
+contactsEl.addEventListener('click',e=>{
+  if(held){held=false;return;}
   const row=e.target.closest('.ci');
   if(row)openChat(row.dataset.cid,row.dataset.uid);
 });
@@ -1643,12 +1684,32 @@ window.openChatMenu=()=>{
     html+=chatData.members.map(u=>`<div class="row-item"><span>${esc(nameOf(u))}${u===chatData.admin?' (المشرف)':''}</span>${admin&&u!==me.uid?`<button data-cm="remove" data-id="${esc(u)}">إزالة</button>`:''}</div>`).join('');
     if(admin)html+=`<input type="email" id="cm-email" placeholder="بريد عضو جديد" style="margin-top:10px"/>${button('+ إضافة عضو','add')}
       <input type="text" id="cm-name" maxlength="60" value="${esc(chatData.name)}" style="margin-top:10px"/>${button('حفظ الاسم','rename')}`;
-    html+=button('🚪 الخروج من المجموعة','leave',true);
+    html+=button('حذف المحادثة عندي بس','mine')+button('🚪 الخروج من المجموعة','leave',true);
     if(admin)html+=button('🗑️ حذف المجموعة للجميع','delete',true);
-  }else html+=button('🗑️ حذف المحادثة عند الطرفين','delete',true);
+  }else html+=button('حذف المحادثة عندي بس','mine')+button('🗑️ حذف المحادثة عند الطرفين','delete',true);
   body.innerHTML=html;
   document.getElementById('chat-modal').classList.add('show');
 };
+
+// «عندي بس»: كل الرسائل الحالية تتخفي عندي والمحادثة تخرج من قايمتي، والطرف التاني ما يتأثرش
+async function removeForMe(cid){
+  const c=allCvs.find(x=>x.id===cid);
+  if(!c||!await ask('حذف المحادثة عندك بس؟','رسائلها هتختفي عندك ومفيش استرجاع، وهتفضل موجودة عند الباقيين.',[{label:'حذف عندي',value:'yes',danger:true}]))return;
+  try{
+    const since=c.ou.group?[where('time','>=',c.joinedAt[me.uid])]:[];
+    const snap=await getDocs(query(collection(db,'conversations',cid,'messages'),...since));
+    const todo=snap.docs.filter(d=>!d.data().hiddenFor?.includes(me.uid));
+    for(let i=0;i<todo.length;i+=400){
+      const batch=writeBatch(db);
+      todo.slice(i,i+400).forEach(d=>batch.update(doc(db,'conversations',cid,'messages',d.id),{hiddenFor:arrayUnion(me.uid)}));
+      await batch.commit();
+    }
+    const change={[`unreadCount.${me.uid}`]:0};
+    if(c.lastTime)change[`hiddenPreview.${me.uid}`]=`gone:${c.lastTime.toMillis()}`;
+    await updateDoc(doc(db,'conversations',cid),change);
+    if(chatId===cid)goBack();
+  }catch(e){console.warn('remove for me',e.code);showNotif('تعذر حذف المحادثة','error');}
+}
 
 async function deleteWholeChat(cid){
   showNotif('جاري الحذف...','info');
@@ -1664,7 +1725,9 @@ document.getElementById('cm-body').addEventListener('click',async e=>{
   const act=el.dataset.cm,cid=chatId,cvRef=doc(db,'conversations',cid),group=otherUser.group;
   modalError('cm-err','');
   try{
-    if(act==='delete'){
+    if(act==='mine'){
+      closeModal('chat-modal');await removeForMe(cid);
+    }else if(act==='delete'){
       closeModal('chat-modal');
       const text=group?'كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.':'كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.';
       if(await ask(group?'حذف المجموعة؟':'حذف المحادثة؟',text,[{label:'حذف نهائي',value:'yes',danger:true}]))await deleteWholeChat(cid);
