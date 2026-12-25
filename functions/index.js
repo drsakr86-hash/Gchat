@@ -5,12 +5,40 @@ import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { recipients, buildPush, deadTokens } from './notify.js';
 import { messageFiles } from './cleanup.js';
+import { createRegistry } from './registry.js';
+import { BadRequest } from './device-auth.js';
 
 initializeApp();
 const db = getFirestore();
+const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+const registry = createRegistry({ db, project });
+
+// App Check is deliberately not enforced yet (decided after the migration).
+const CALL = { maxInstances: 3, memory: '256MiB', timeoutSeconds: 30, enforceAppCheck: false };
+
+async function deviceCall(op, work) {
+  try {
+    const res = await work();
+    logger.info('device', { op, status: res.status });   // never tokens, keys, signatures or ids
+    return res;
+  } catch (e) {
+    if (e instanceof BadRequest) throw new HttpsError('invalid-argument', e.reason);
+    logger.error('device failed', { op, code: e.code });   // not e.message: it can quote input
+    throw new HttpsError('internal', 'failed');
+  }
+}
+
+export const registerDevice = onCall(CALL, req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  return deviceCall('register', () => registry.register(req.auth.uid, req.auth.token.auth_time, req.data));
+});
+
+// No sign-in required: a sign-out made offline arrives later, signed with the device key.
+export const releaseDevice = onCall(CALL, req => deviceCall('release', () => registry.release(req.data)));
 
 export const notifyNewMessage = onDocumentCreated(
   // maxInstances is a cost guard: a burst of messages waits in a queue instead of starting more servers.

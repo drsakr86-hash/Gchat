@@ -1,0 +1,193 @@
+// Ownership rules on the in-memory double. The same behaviour is checked against the real
+// Firestore emulator by rules-test/registry.emulator.test.js.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRegistry, MAX_DEVICES } from './registry.js';
+import { sha256hex } from './device-auth.js';
+import { memoryDb } from './memory-db.js';
+import { testDevice } from './test-device.js';
+
+const NOW = { disabled: false, validSince: 0 };
+function setup() {
+  const mem = memoryDb();
+  let clock = Date.parse('2026-12-25T00:00:00Z'), n = 0;
+  const reg = createRegistry({ db: mem.db, project: 'demo-gchat', now: () => new Date(clock), newNonce: () => String(++n).padStart(22, 'n') });
+  const sendList = async (uid, legacy = [], session = NOW) => (await reg.targets(uid, legacy, session)).map(t => t.token).sort();
+  const join = async (d, uid, token, nonce = '', platform = 'web', authTime = 100) => reg.register(uid, authTime, await d.register(uid, token, nonce, platform));
+  const leave = async (d, uid, nonce) => reg.release(await d.release(uid, nonce));
+  return { ...mem, reg, sendList, join, leave, pass: ms => { clock += ms; } };
+}
+
+test('registering puts the token on that user\'s list only; repeating it writes nothing', async () => {
+  const s = setup(), d = await testDevice();
+  const a = await s.join(d, 'alice', 't1');
+  assert.equal(a.status, 'ok');
+  assert.deepEqual([await s.sendList('alice'), await s.sendList('bob')], [['t1'], []]);
+  const before = s.docs.get(`privateUserData/alice/fcmTokens/${d.deviceId}`);
+  const again = await s.join(d, 'alice', 't1', '');   // the answer to the first request was lost
+  assert.deepEqual(again, { status: 'ok', nonce: a.nonce });
+  assert.deepEqual(s.docs.get(`privateUserData/alice/fcmTokens/${d.deviceId}`), before);
+});
+
+test('a bad signature, a swapped key or a foreign device id is refused and writes nothing', async () => {
+  const s = setup(), d = await testDevice(), e = await testDevice();
+  const good = await d.register('alice', 't1');
+  for (const bad of [{ ...good, token: 't2' }, { ...good, deviceId: e.deviceId }, { ...good, publicKey: e.publicKey }])
+    await assert.rejects(s.reg.register('alice', 100, bad));
+  await assert.rejects(s.reg.register('mallory', 100, good));   // signed for alice
+  assert.equal(s.writes(), 0);
+});
+
+test('phone moves from A to B, and A\'s delayed sign-out changes nothing', async () => {
+  const s = setup(), d = await testDevice();
+  const a = await s.join(d, 'alice', 't1');
+  const oldRelease = await d.release('alice', a.nonce);
+  assert.equal((await s.join(d, 'bob', 't1', a.nonce)).status, 'ok');
+  assert.equal((await s.reg.release(oldRelease)).status, 'stale');
+  assert.deepEqual([await s.sendList('alice'), await s.sendList('bob')], [[], ['t1']]);
+});
+
+test('the other order: A\'s sign-out arrives first, B re-signs with the new nonce', async () => {
+  const s = setup(), d = await testDevice();
+  const a = await s.join(d, 'alice', 't1');
+  assert.equal((await s.leave(d, 'alice', a.nonce)).status, 'ok');
+  const c = await s.join(d, 'bob', 't1', a.nonce);
+  assert.equal(c.status, 'conflict');
+  assert.equal((await s.join(d, 'bob', 't1', c.nonce)).status, 'ok');
+  assert.deepEqual([await s.sendList('alice'), await s.sendList('bob')], [[], ['t1']]);
+});
+
+test('an old registration cannot be replayed after sign-out', async () => {
+  const s = setup(), d = await testDevice();
+  const first = await d.register('alice', 't1');
+  const a = await s.reg.register('alice', 100, first);
+  await s.leave(d, 'alice', a.nonce);
+  assert.equal((await s.reg.register('alice', 100, first)).status, 'conflict');
+  assert.deepEqual(await s.sendList('alice'), []);
+});
+
+test('device A cannot release device B', async () => {
+  const s = setup(), a = await testDevice(), b = await testDevice();
+  await s.join(a, 'alice', 't1');
+  const rb = await s.join(b, 'alice', 't2');
+  const forged = { ...(await a.release('alice', rb.nonce)), deviceId: b.deviceId };
+  await assert.rejects(s.reg.release(forged), e => e.reason === 'signature');
+  assert.equal((await s.leave(await testDevice(), 'alice', rb.nonce)).status, 'ignored');
+  assert.deepEqual(await s.sendList('alice'), ['t1', 't2']);
+});
+
+test('signing out one device leaves the user\'s other devices', async () => {
+  const s = setup(), a = await testDevice(), b = await testDevice();
+  const ra = await s.join(a, 'alice', 't1');
+  await s.join(b, 'alice', 't2');
+  await s.leave(a, 'alice', ra.nonce);
+  assert.deepEqual(await s.sendList('alice'), ['t2']);
+});
+
+test('a new token replaces the old one on the same device', async () => {
+  const s = setup(), d = await testDevice();
+  const a = await s.join(d, 'alice', 't1');
+  await s.join(d, 'alice', 't2', a.nonce);
+  assert.deepEqual(await s.sendList('alice'), ['t2']);
+  // the released old token is not sent from the old list either
+  assert.deepEqual(await s.sendList('alice', ['t1']), ['t2']);
+});
+
+test('21st device is refused and nothing is deleted', async () => {
+  const s = setup();
+  for (let i = 0; i < MAX_DEVICES; i++) assert.equal((await s.join(await testDevice(), 'bob', 'b' + i)).status, 'ok');
+  assert.equal((await s.join(await testDevice(), 'bob', 'extra')).status, 'limit');
+  assert.equal((await s.sendList('bob')).length, MAX_DEVICES);
+});
+
+test('refused because of the limit: the previous account is still detached', async () => {
+  const s = setup(), d = await testDevice();
+  for (let i = 0; i < MAX_DEVICES; i++) await s.join(await testDevice(), 'bob', 'b' + i);
+  const a = await s.join(d, 'alice', 't1');
+  assert.equal((await s.join(d, 'bob', 't1', a.nonce)).status, 'limit');
+  assert.deepEqual(await s.sendList('alice'), []);
+});
+
+test('two devices racing for the last slot: exactly one gets it', async () => {
+  const s = setup();
+  for (let i = 0; i < MAX_DEVICES - 1; i++) await s.join(await testDevice(), 'bob', 'b' + i);
+  const [x, y] = [await testDevice(), await testDevice()];
+  const res = await Promise.all([s.join(x, 'bob', 'x'), s.join(y, 'bob', 'y')]);
+  assert.deepEqual(res.map(r => r.status).sort(), ['limit', 'ok']);
+  assert.equal(s.docs.get('privateUserData/bob').activeDevices.length, MAX_DEVICES);
+});
+
+test('two devices racing for one token: exactly one gets it', async () => {
+  const s = setup(), x = await testDevice(), y = await testDevice();
+  const res = await Promise.all([s.join(x, 'alice', 'same'), s.join(y, 'bob', 'same')]);
+  assert.deepEqual(res.map(r => r.status).sort(), ['ok', 'rotate']);
+  assert.ok((await s.sendList('alice')).length + (await s.sendList('bob')).length <= 1);
+});
+
+test('storage wiped, same token: must rotate; the earlier account stops if the token was never public', async () => {
+  const s = setup(), before = await testDevice(), after = await testDevice();
+  await s.join(before, 'alice', 't1');
+  assert.equal((await s.join(after, 'bob', 't1')).status, 'rotate');
+  assert.deepEqual(await s.sendList('alice'), []);
+  assert.equal((await s.join(after, 'bob', 't2')).status, 'ok');
+});
+
+test('a token that was readable in the old list cannot be used to cut its owner off', async () => {
+  const s = setup(), owner = await testDevice(), thief = await testDevice();
+  await s.db.doc('users/alice').set({ fcmTokens: ['t1'] });
+  await s.join(owner, 'alice', 't1');
+  assert.equal((await s.join(thief, 'mallory', 't1')).status, 'rotate');
+  assert.deepEqual(await s.sendList('alice', ['t1']), ['t1']);
+  assert.deepEqual(await s.sendList('mallory'), []);
+});
+
+test('a token still in another user\'s old list must be rotated', async () => {
+  const s = setup(), d = await testDevice();
+  await s.db.doc('users/alice').set({ fcmTokens: ['t1'] });
+  assert.equal((await s.join(d, 'bob', 't1')).status, 'rotate');
+});
+
+test('old list: unclaimed tokens are still sent, claimed or repeated ones once or not at all', async () => {
+  const s = setup(), d = await testDevice();
+  await s.join(d, 'alice', 't1', '', 'android');
+  const list = await s.reg.targets('alice', ['t1', 'old', 'old'], NOW);
+  assert.deepEqual(list.map(t => [t.token, t.platform]).sort(), [['old', 'unknown'], ['t1', 'android']]);
+});
+
+test('password change, disabled account or unreadable session', async () => {
+  const s = setup(), lost = await testDevice(), mine = await testDevice();
+  await s.join(lost, 'alice', 'lost', '', 'web', 100);
+  const m = await s.join(mine, 'alice', 'mine', '', 'web', 100);
+  await s.join(mine, 'alice', 'mine', m.nonce, 'web', 300);   // signed in again after the change
+  assert.deepEqual(await s.sendList('alice', ['lost'], { disabled: false, validSince: 200 }), ['mine']);
+  assert.deepEqual(await s.sendList('alice', ['old'], { disabled: true, validSince: 0 }), []);
+  assert.deepEqual(await s.sendList('alice', ['old', 'mine'], null), ['old']);
+});
+
+test('dead token removal is exact, and the device can come back', async () => {
+  const s = setup(), d = await testDevice();
+  const a = await s.join(d, 'alice', 't2');
+  assert.equal(await s.reg.removeDead('alice', d.deviceId, sha256hex('older')), false);
+  assert.equal(await s.reg.removeDead('alice', d.deviceId, sha256hex('t2')), true);
+  assert.deepEqual(await s.sendList('alice'), []);
+  const c = await s.join(d, 'alice', 't2', a.nonce);
+  assert.equal(c.status, 'conflict');
+  assert.equal((await s.join(d, 'alice', 't2', c.nonce)).status, 'ok');
+  assert.deepEqual(await s.sendList('alice'), ['t2']);
+});
+
+test('30 registrations an hour per account', async () => {
+  const s = setup(), d = await testDevice();
+  for (let i = 0; i < 30; i++) assert.equal((await s.join(d, 'alice', 't1')).status, 'ok');
+  assert.equal((await s.join(d, 'alice', 't1')).status, 'rate');
+  s.pass(3600_001);
+  assert.equal((await s.join(d, 'alice', 't1')).status, 'ok');
+});
+
+test('the old list is never written by the registry', async () => {
+  const s = setup(), d = await testDevice();
+  await s.db.doc('users/alice').set({ fcmTokens: ['t1', 'other'] });
+  const a = await s.join(d, 'alice', 't1');
+  await s.leave(d, 'alice', a.nonce);
+  assert.deepEqual(s.docs.get('users/alice'), { fcmTokens: ['t1', 'other'] });
+});
