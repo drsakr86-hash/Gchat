@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { parse, keyMatchesDevice, signatureValid, registerPayload, releasePayload, sha256hex } from './device-auth.js';
-import { testDevice } from './test-device.js';
+import { testDevice } from './device-fixture.js';
 
 const d = await testDevice();
 const base = { project: 'demo-gchat', deviceId: d.deviceId, nonce: 'A'.repeat(22), uid: 'alice', tokenHash: sha256hex('tok'), platform: 'web' };

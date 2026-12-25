@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRegistry, MAX_DEVICES } from './registry.js';
 import { sha256hex } from './device-auth.js';
 import { memoryDb } from './memory-db.js';
-import { testDevice } from './test-device.js';
+import { testDevice } from './device-fixture.js';
 
 const NOW = { disabled: false, validSince: 0 };
 function setup() {
@@ -190,4 +190,13 @@ test('the old list is never written by the registry', async () => {
   const a = await s.join(d, 'alice', 't1');
   await s.leave(d, 'alice', a.nonce);
   assert.deepEqual(s.docs.get('users/alice'), { fcmTokens: ['t1', 'other'] });
+});
+
+test('two devices of one account detached together leave no ghost slot', async () => {
+  const s = setup(), d = await testDevice(), e = await testDevice();
+  const a = await s.join(d, 'alice', 't1');
+  await s.join(e, 'alice', 't2');
+  assert.equal((await s.join(d, 'bob', 't2', a.nonce)).status, 'rotate');   // t2 belongs to e, never public
+  assert.deepEqual(s.docs.get('privateUserData/alice').activeDevices, []);
+  assert.deepEqual(await s.sendList('alice'), []);
 });

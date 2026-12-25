@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createRegistry, MAX_DEVICES } from '../functions/registry.js';
-import { testDevice } from '../functions/test-device.js';
+import { testDevice } from '../functions/device-fixture.js';
 
 const PROJECT = 'demo-gchat-registry';   // its own project: the rules tests clear theirs
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8085';

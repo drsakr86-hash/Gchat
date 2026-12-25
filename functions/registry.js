@@ -97,6 +97,11 @@ export function createRegistry({ db, project, now = () => new Date(), newNonce =
         // A refused request must still not leave the previous account attached to this device.
         let nonce = nonceNow;
         if (prevUser) nonce = detach(tx, { id, dev, userSnap: prevUser, ownerSnap: oldOwner });
+        // Both devices may belong to the same account: the second write must not bring the first back.
+        if (other && prevUser && other.dev.uid === prevUid) {
+          const activeDevices = activeOf(prevUser).filter(x => x !== id);
+          other.userSnap = { exists: true, data: () => ({ activeDevices }) };
+        }
         if (other) detach(tx, other);
         return { status: refusal, nonce };
       }
