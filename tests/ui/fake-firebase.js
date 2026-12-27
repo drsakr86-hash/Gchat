@@ -42,6 +42,7 @@ function emit(sub) {
 const flush = () => queueMicrotask(() => [...S.subs].forEach(emit));
 S.T = ms => new Ts(ms);
 S.poke = () => flush();
+S.receive = (path, data) => { if (data.createdAt?.ms) data.createdAt = new Ts(data.createdAt.ms); S.docs.set(path, data); flush(); };
 export const onSnapshot = (ref, cb) => { const sub = { ref, cb, prev: new Map(), first: true }; S.subs.add(sub); queueMicrotask(() => S.subs.has(sub) && emit(sub)); return () => S.subs.delete(sub); };
 function apply(path, data, merge) {
   const out = merge ? structuredClonePlain(S.docs.get(path) || {}) : {};
@@ -52,6 +53,8 @@ function apply(path, data, merge) {
     else if (v?.op === 'union') o[k] = [...new Set([...(o[k] || []), ...v.v])]; else if (v?.op === 'remove') o[k] = (o[k] || []).filter(x => !v.v.includes(x)); else o[k] = v;
   }
   S.docs.set(path, out); S.log.push({ path, data, merge }); flush();
+  // test_calls.py: two pages share the call records
+  if (path.startsWith('calls/')) window.__sync?.(path, JSON.parse(JSON.stringify(out)));
 }
 const structuredClonePlain = o => ({ ...o });
 export const setDoc = async (r, d) => apply(r.path, d, false);
