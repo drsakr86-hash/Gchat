@@ -847,8 +847,10 @@ async function callServer(name,data){
   for(let i=0;;i++){
     try{return (await httpsCallable(functions,name,{timeout:15000})(data)).data;}
     catch(e){
-      if(i>=2||!/unavailable|internal|deadline-exceeded/.test(e.code||''))throw e;
-      await sleep(1000+2000*i);
+      // resource-exhausted: السيرفر مشغول لحظياً، فنستنى أطول قبل ما نعيد
+      const busy=/resource-exhausted/.test(e.code||'');
+      if(i>=2||!(busy||/unavailable|internal|deadline-exceeded/.test(e.code||'')))throw e;
+      await sleep((busy?5000:1000)+(busy?15000:2000)*i);
     }
   }
 }
