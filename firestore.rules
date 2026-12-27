@@ -84,7 +84,8 @@ service cloud.firestore {
           && b in get(/databases/$(database)/documents/settings/$(a)).data.get('blocked', []);
       }
       function changes() { return request.resource.data.diff(resource.data).affectedKeys(); }
-      allow read: if verified() && uid() in resource.data.members;
+      // Written this way so the "who is calling me?" query (to == me) is allowed.
+      allow read: if verified() && (resource.data.to == uid() || resource.data.from == uid());
       // The chat id is the two ids sorted, so an existing chat proves these two already talk.
       allow create: if verified()
         && request.resource.data.keys().hasOnly(['chatId', 'from', 'to', 'members', 'status', 'offer', 'createdAt'])
