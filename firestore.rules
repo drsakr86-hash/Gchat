@@ -77,6 +77,44 @@ service cloud.firestore {
     match /fcmTokenOwners/{tokenHash} { allow read, write: if false; }
     match /fcmRate/{userId} { allow read, write: if false; }
 
+    // Voice calls: only the two people of a private chat. The sound itself never passes through here.
+    match /calls/{callId} {
+      function blocks(a, b) {
+        return exists(/databases/$(database)/documents/settings/$(a))
+          && b in get(/databases/$(database)/documents/settings/$(a)).data.get('blocked', []);
+      }
+      function changes() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      // Written this way so the "who is calling me?" query (to == me) is allowed.
+      allow read: if verified() && (resource.data.to == uid() || resource.data.from == uid());
+      // The chat id is the two ids sorted, so an existing chat proves these two already talk.
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['chatId', 'from', 'to', 'members', 'status', 'offer', 'createdAt'])
+        && request.resource.data.from == uid() && request.resource.data.to != uid()
+        && request.resource.data.members == [uid(), request.resource.data.to]
+        && request.resource.data.chatId == (uid() < request.resource.data.to
+             ? uid() + '_' + request.resource.data.to : request.resource.data.to + '_' + uid())
+        && exists(/databases/$(database)/documents/conversations/$(request.resource.data.chatId))
+        && request.resource.data.status == 'ringing' && request.resource.data.createdAt == request.time
+        && request.resource.data.offer is string && request.resource.data.offer.size() <= 20000
+        && !blocks(request.resource.data.to, uid()) && !blocks(uid(), request.resource.data.to);
+      // Only forward: ringing -> active / declined / busy (the person called), and either side may end it.
+      allow update: if verified() && uid() in resource.data.members
+        && ((resource.data.status == 'ringing' && uid() == resource.data.to && changes().hasOnly(['status', 'answer'])
+              && request.resource.data.status == 'active'
+              && request.resource.data.answer is string && request.resource.data.answer.size() <= 20000)
+          || (resource.data.status == 'ringing' && uid() == resource.data.to && changes().hasOnly(['status'])
+              && request.resource.data.status in ['declined', 'busy'])
+          || (resource.data.status in ['ringing', 'active'] && changes().hasOnly(['status'])
+              && request.resource.data.status == 'ended'));
+      match /ice/{iceId} {
+        function parentCall() { return get(/databases/$(database)/documents/calls/$(callId)).data; }
+        allow read: if verified() && uid() in parentCall().members;
+        allow create: if verified() && uid() in parentCall().members && parentCall().status in ['ringing', 'active']
+          && request.resource.data.keys().hasOnly(['from', 'c']) && request.resource.data.from == uid()
+          && request.resource.data.c is string && request.resource.data.c.size() <= 2000;
+      }
+    }
+
     match /conversations/{chatId} {
       function members() { return get(/databases/$(database)/documents/conversations/$(chatId)).data.members; }
       function isMember() { return verified() && uid() in members(); }

@@ -261,3 +261,31 @@ test('a username is taken once, claimed with the profile, and never listed', asy
   off.update(doc(a, 'users/a'), { username: deleteField() });
   await ok(off.commit());
 });
+
+test('voice calls: only the two of a chat, forward-only states, and no call past a block', async () => {
+  const call = (extra = {}) => ({ chatId: 'a_b', from: 'a', to: 'b', members: ['a', 'b'], status: 'ringing', offer: 'sdp', createdAt: serverTimestamp(), ...extra });
+  await no(setDoc(doc(x, 'calls/1'), call({ from: 'x', members: ['x', 'b'] })));
+  await no(setDoc(doc(b, 'calls/1'), call()));                                   // in somebody else's name
+  await no(setDoc(doc(a, 'calls/1'), call({ to: 'x', members: ['a', 'x'], chatId: 'a_x' })));   // no chat with x yet
+  await no(setDoc(doc(a, 'calls/1'), call({ status: 'active' })));
+  await ok(setDoc(doc(a, 'calls/1'), call()));
+  await ok(getDocs(query(collection(b, 'calls'), where('to', '==', 'b'), where('status', '==', 'ringing'))));
+  await no(getDocs(query(collection(x, 'calls'), where('to', '==', 'b'), where('status', '==', 'ringing'))));
+  await no(getDoc(doc(x, 'calls/1')));
+  await ok(addDoc(collection(a, 'calls/1/ice'), { from: 'a', c: '{}' }));
+  await no(addDoc(collection(x, 'calls/1/ice'), { from: 'x', c: '{}' }));
+  await no(addDoc(collection(b, 'calls/1/ice'), { from: 'a', c: '{}' }));
+  await ok(getDocs(collection(b, 'calls/1/ice')));
+  await no(getDocs(collection(x, 'calls/1/ice')));
+  await no(updateDoc(doc(a, 'calls/1'), { status: 'active', answer: 'sdp' }));     // the caller cannot answer
+  await ok(updateDoc(doc(b, 'calls/1'), { status: 'active', answer: 'sdp' }));
+  await no(updateDoc(doc(b, 'calls/1'), { status: 'active', answer: 'other' }));   // a second device
+  await no(updateDoc(doc(b, 'calls/1'), { status: 'declined' }));
+  await no(updateDoc(doc(a, 'calls/1'), { offer: 'z' }));
+  await ok(updateDoc(doc(a, 'calls/1'), { status: 'ended' }));
+  await no(updateDoc(doc(b, 'calls/1'), { status: 'ringing' }));
+  await no(addDoc(collection(a, 'calls/1/ice'), { from: 'a', c: '{}' }));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'settings/b'), { blocked: ['a'] }));
+  await no(setDoc(doc(a, 'calls/2'), call()));
+  await no(setDoc(doc(b, 'calls/3'), call({ from: 'b', to: 'a', members: ['b', 'a'] })));
+});

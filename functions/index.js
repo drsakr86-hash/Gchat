@@ -15,6 +15,8 @@ import { deleteChat, Refused } from './delete-chat.js';
 import { createRegistry, sessionFrom } from './registry.js';
 import { BadRequest } from './device-auth.js';
 import { createLimiter } from './limiter.js';
+import { defineSecret } from 'firebase-functions/params';
+import { iceServers } from './ice.js';
 
 initializeApp();
 const db = getFirestore();
@@ -29,6 +31,9 @@ const registerLimit = createLimiter({ perKey: 10, total: 60 });
 const releaseLimit = createLimiter({ perKey: 10, total: 30 });
 const deleteLimit = createLimiter({ perKey: 10, total: 30 });
 const forwardLimit = createLimiter({ perKey: 20, total: 60 });
+const callLimit = createLimiter({ perKey: 20, total: 60 });
+const TURN_KEY_ID = defineSecret('TURN_KEY_ID');
+const TURN_KEY_API_TOKEN = defineSecret('TURN_KEY_API_TOKEN');
 const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
@@ -76,6 +81,20 @@ export const forwardFile = onCall({ ...CALL, timeoutSeconds: 60 }, async req => 
   } catch (e) {
     if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
     logger.error('forward failed', { code: e.code });   // no ids or names
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
+// Voice calls: a temporary pass to the relay server, for networks that block a direct connection.
+export const getIceServers = onCall({ ...CALL, secrets: [TURN_KEY_ID, TURN_KEY_API_TOKEN] }, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!callLimit(req.auth.uid)) throw busy();
+  try {
+    return await iceServers({ db, uid: req.auth.uid, chatId: req.data && req.data.chatId,
+      keyId: TURN_KEY_ID.value(), token: TURN_KEY_API_TOKEN.value() });
+  } catch (e) {
+    if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
+    logger.error('ice failed', { code: e.code, name: e.name });   // never the key or the token
     throw new HttpsError('internal', 'failed');
   }
 });
@@ -140,5 +159,8 @@ export const purgeExpiredMessages = onSchedule(
       }
     }
     if (removed) logger.info('purged', { removed });
+    // Call records are only needed while the call is set up.
+    const old = await db.collection('calls').where('createdAt', '<=', Timestamp.fromMillis(Date.now() - 86400000)).limit(50).get();
+    await Promise.all(old.docs.map(d => db.recursiveDelete(d.ref)));
   }
 );

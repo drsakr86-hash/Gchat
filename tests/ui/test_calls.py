@@ -1,0 +1,89 @@
+"""Voice calls between two real Chromium pages: real WebRTC with a fake microphone, the call records
+passed from one page's fake Firestore to the other. Run: python3 tests/ui/test_calls.py"""
+import os, sys
+from playwright.sync_api import sync_playwright
+from test_ui import route, ORIGIN
+
+SEED = """([uid, other]) => {
+  const F = window.__fake, T = F.T;
+  F.docs.set('users/a', {uid:'a', name:'أحمد', email:'a@t'});
+  F.docs.set('users/b', {uid:'b', name:'Bob', email:'b@t'});
+  F.docs.set('conversations/a_b', {members:['a','b'], lastMsg:'', lastTime:T(Date.now()), unreadCount:{}});
+  window.__pcs = []; const PC = window.RTCPeerConnection;
+  window.RTCPeerConnection = class extends PC { constructor(c) { super(c); window.__pcs.push(this); } };
+  F.auth = {uid, email:uid+'@t', displayName:uid, emailVerified:true}; F.authCb(F.auth);
+}"""
+SHOTS = os.environ.get('SHOTS')
+results = []
+def check(name, ok):
+    results.append(bool(ok)); print(('ok   ' if ok else 'FAIL ') + name)
+
+def main():
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+                                    '--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'])
+        pages, errors, outbox = {}, [], []
+        def start(uid, other):
+            ctx = b.new_context(viewport={'width': 390, 'height': 780}, permissions=['microphone'])
+            page = ctx.new_page(); pages[uid] = page
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.route('**/*', route)
+            page.expose_function('__sync', lambda path, data: outbox.append((other, path, data)))
+            page.expose_function('__server', lambda name, data, who: {'result': {'iceServers': []}})
+            page.goto(ORIGIN + '/'); page.wait_for_function('window.__fake && window.__fake.authCb')
+            page.evaluate(SEED, [uid, other]); page.wait_for_selector(f'.ci[data-uid="{other}"]')
+            return page
+        a, c = start('a', 'b'), start('b', 'a')
+        def pump(until, seconds=15):
+            for _ in range(int(seconds * 10)):
+                while outbox:
+                    to, path, data = outbox.pop(0)
+                    pages[to].evaluate('([p, d]) => window.__fake.receive(p, d)', [path, data])
+                if until(): return True
+                a.wait_for_timeout(100)
+            return False
+        shown = lambda page: page.is_visible('#call-ov')
+        status = lambda page: page.inner_text('#call-st')
+        def calls(page): return page.evaluate("[...window.__fake.docs].filter(([k])=>/^calls\\/[^/]+$/.test(k)).map(([k,v])=>v.status)")
+        def heard(page): return page.evaluate("""async () => { const pc = window.__pcs.at(-1); let n = 0;
+            (await pc.getStats()).forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'audio') n += r.bytesReceived; }); return n; }""")
+        def shot(page, name):
+            if SHOTS: page.screenshot(path=f'{SHOTS}/{name}.png')
+        def dial():
+            a.click('#call-btn'); return pump(lambda: shown(c) and c.is_visible('#call-answer'))
+
+        a.click('.ci[data-uid="b"]'); a.wait_for_selector('#call-btn', state='visible')
+        a.wait_for_timeout(1200); shot(a, 'call-header')
+        check('the other side rings with the caller name', dial() and c.inner_text('#call-nm') == 'أحمد')
+        shot(c, 'call-incoming'); shot(a, 'call-ringing')
+        c.click('#call-answer')
+        check('both sides connect', pump(lambda: all(x.evaluate("window.__pcs.at(-1)?.connectionState") == 'connected' for x in (a, c))))
+        pump(lambda: False, 2)
+        check('audio really arrives on both sides', heard(a) > 500 and heard(c) > 500)
+        check('a call timer is shown', ':' in status(a) and ':' in status(c)); shot(a, 'call-active')
+        a.click('#call-mute')
+        check('mute turns the microphone track off', a.evaluate("window.__pcs.at(-1).getSenders()[0].track.enabled") is False)
+        a.click('#call-mute')
+        check('and on again', a.evaluate("window.__pcs.at(-1).getSenders()[0].track.enabled") is True)
+        c.click('#call-end')
+        check('hanging up closes both sides', pump(lambda: not shown(a) and not shown(c)))
+        check('the call is recorded as ended and the microphone released',
+              calls(a) == ['ended'] and a.evaluate("window.__pcs.at(-1).getSenders().every(s => !s.track || s.track.readyState === 'ended')"))
+
+        check('a second call rings', dial())
+        c.click('#call-end')
+        check('declining tells the caller', pump(lambda: not shown(a) and not shown(c)) and 'declined' in calls(a))
+
+        check('a third call rings', dial())
+        a.click('#call-end')
+        check('the caller giving up stops the ringing', pump(lambda: not shown(c)))
+
+        a.evaluate("window.__fake.docs.set('settings/a', {blocked:['b']}); window.__fake.poke()")
+        pump(lambda: False, 1)
+        check('no call button after blocking', not a.is_visible('#call-btn'))
+        check('no page errors', not errors) or print(errors)
+        b.close()
+    print(f'{sum(results)}/{len(results)} passed'); sys.exit(0 if all(results) else 1)
+
+if __name__ == '__main__':
+    main()
