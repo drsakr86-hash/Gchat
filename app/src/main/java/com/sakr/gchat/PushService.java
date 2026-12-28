@@ -19,6 +19,11 @@ public class PushService extends FirebaseMessagingService {
     public void onMessageReceived(RemoteMessage message) {
         if (MainActivity.onScreen) return; // the page shows its own alert
         Map<String, String> d = message.getData();
+        String type = d.get("type");
+        if ("call".equals(type) || "call-end".equals(type)) {
+            call(type, d.get("callId"));
+            return;
+        }
         String chat = text(d.get("chatId"), "");
         String title = text(d.get("title"), getString(R.string.app_name));
         String body = text(d.get("body"), getString(R.string.push_default));
@@ -45,6 +50,16 @@ public class PushService extends FirebaseMessagingService {
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true)
                 .build());
+    }
+
+    private void call(String type, String id) {
+        if (!CallAlert.isCallId(id)) return;
+        if ("call".equals(type)) {
+            CallAlert.ring(this, id);
+        } else {
+            CallAlert.cancel(this, id);
+            IncomingCallActivity.end(id);
+        }
     }
 
     // A changed token needs nothing here: the page registers the current one every time the app opens.

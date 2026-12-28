@@ -12,6 +12,7 @@
 
 ## الملفات
 - `MainActivity.java`: عرض الموقع والأذونات والملفات
-- `PushService.java`: عرض إشعار الرسالة
+- `PushService.java`: عرض إشعار الرسالة واستقبال المكالمة
+- `CallAlert.java` و`IncomingCallActivity.java`: الرنين وشاشة المكالمة الواردة
 - `WebBridge.java` و`assets/bridge.js`: الوصلة بين الموقع والتطبيق
 - `res/values/firebase.xml`: بيانات مشروع Firebase (تعريفية، مش سرية)

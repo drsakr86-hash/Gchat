@@ -56,11 +56,13 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Gchat in one full-screen WebView, plus what a browser normally does for the site. */
 public class MainActivity extends Activity {
     static final String EXTRA_CHAT = "chat";
     static final String EXTRA_FROM = "from";
+    static final String EXTRA_CALL = "call";
     /** True while the user is looking at the app. */
     static volatile boolean onScreen;
 
@@ -81,6 +83,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filesCallback;
     private PermissionRequest mediaRequest;
     private byte[] pendingSave;
+    /** A call the user chose to answer, waiting for the page to take it. */
+    private final AtomicReference<String> answeredCall = new AtomicReference<>();
 
     private String home() {
         return getString(R.string.app_url);
@@ -106,6 +110,7 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         }
+        if (state == null) keepAnsweredCall(getIntent());
         web.loadUrl(home() + chatQuery(getIntent()));
     }
 
@@ -120,10 +125,29 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (keepAnsweredCall(intent)) {
+            web.evaluateJavascript("window.GchatAnswerCall&&GchatAnswerCall()", null);
+            return;
+        }
         if (chatQuery(intent).isEmpty()) return;
         // Same message the service worker sends in a browser; the page checks it before opening the chat.
         web.evaluateJavascript("window.GchatOpen&&GchatOpen(" + JSONObject.quote(intent.getStringExtra(EXTRA_CHAT)) + ","
                 + JSONObject.quote(intent.getStringExtra(EXTRA_FROM)) + ")", null);
+    }
+
+    /** Only our ringing screen knows a call's random id, so another app cannot use this to answer one. */
+    private boolean keepAnsweredCall(Intent i) {
+        String id = i.getStringExtra(EXTRA_CALL);
+        // Reopening from the recent apps list replays the old intent: that is not a new answer.
+        if (!CallAlert.isCallId(id) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+        answeredCall.set(id);
+        return true;
+    }
+
+    /** Called by the page, once per answer. */
+    String takeAnsweredCall() {
+        String id = answeredCall.getAndSet(null);
+        return id == null ? "" : id;
     }
 
     @Override

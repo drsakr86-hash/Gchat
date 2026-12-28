@@ -12,4 +12,9 @@
     <string name="media_denied">اسمح بالكاميرا والميكروفون من إعدادات التطبيق</string>
     <string name="push_channel">الرسائل</string>
     <string name="push_default">رسالة جديدة</string>
+    <string name="call_channel">المكالمات</string>
+    <string name="call_title">مكالمة واردة</string>
+    <string name="call_text">اضغط «رد» لفتح Gchat</string>
+    <string name="call_answer">رد</string>
+    <string name="call_ignore">تجاهل</string>
 </resources>

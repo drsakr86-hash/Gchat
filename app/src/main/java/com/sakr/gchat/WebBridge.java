@@ -45,6 +45,12 @@ final class WebBridge {
         });
     }
 
+    /** The call answered on the ringing screen, or "" if there is none. */
+    @JavascriptInterface
+    public String takeCall() {
+        return activity.takeAnsweredCall();
+    }
+
     @JavascriptInterface
     public void deleteToken() {
         FirebaseMessaging.getInstance().deleteToken();

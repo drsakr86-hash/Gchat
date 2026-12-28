@@ -16,6 +16,8 @@
     });
   }
   window.GchatApp = {
+    calls: true, // this version can ring for a call while the app is closed
+    takeCall: function () { return native.takeCall(); },
     permission: function () { return native.notificationPermission(); },
     requestPermission: function () { return ask('permission', function () { native.requestNotifications(); }); },
     getToken: function () {
