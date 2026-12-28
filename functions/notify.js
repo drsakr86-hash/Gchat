@@ -3,8 +3,8 @@
 const cut = (s, n) => { const a = Array.from(String(s || '')); return a.length > n ? a.slice(0, n).join('') + '…' : a.join(''); };
 
 const WORDS = {
-  ar: { image: '📷 صورة', audio: '🎤 رسالة صوتية', file: '📎 ملف', new: 'رسالة جديدة' },
-  en: { image: '📷 Photo', audio: '🎤 Voice message', file: '📎 File', new: 'New message' }
+  ar: { image: '📷 صورة', audio: '🎤 رسالة صوتية', file: '📎 ملف', call: '📞 مكالمة فائتة', new: 'رسالة جديدة' },
+  en: { image: '📷 Photo', audio: '🎤 Voice message', file: '📎 File', call: '📞 Missed call', new: 'New message' }
 };
 const words = lang => WORDS[lang] || WORDS.ar;
 
@@ -24,7 +24,7 @@ export function silenced(settings, chatId, now = new Date()) {
 export function messageText(msg, lang) {
   const w = words(lang);
   if (msg.disappearAt) return w.new;   // disappearing messages must not stay readable in the notification
-  if (['image', 'audio', 'file'].includes(msg.type)) return w[msg.type];
+  if (['image', 'audio', 'file', 'call'].includes(msg.type)) return w[msg.type];
   return cut(msg.text, 150) || w.new;
 }
 

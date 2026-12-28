@@ -19,6 +19,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { iceServers } from './ice.js';
 import { callEvent, ringDevices } from './call-push.js';
 import { findProfile, syncProfile } from './profiles.js';
+import { outcomeOf, writeLog } from './call-log.js';
 
 initializeApp();
 const db = getFirestore();
@@ -142,7 +143,8 @@ export const notifyNewMessage = onDocumentCreated(
     const { chatId } = event.params;
     const chat = (await db.doc(`conversations/${chatId}`).get()).data();
     const to = recipients(chat, msg);
-    if (!to.length) return;
+    // Of the call lines in a chat, only a call nobody took is worth a notification.
+    if (!to.length || (msg.type === 'call' && !['missed', 'busy'].includes(msg.outcome))) return;
 
     const [sender, ...users] = await db.getAll(...[msg.senderId, ...to].map(uid => db.doc(`users/${uid}`)));
     const senderName = chat.type === 'group' ? `${sender.get('name') || 'عضو'} - ${chat.name}` : sender.get('name');
@@ -173,6 +175,19 @@ export const notifyCall = onDocumentWritten(
       send: message => getMessaging().sendEachForMulticast(message)
     });
     if (totals) logger.info('ring', totals);   // counts only
+  }
+);
+
+// A call that is over leaves a line in the chat (who called, answered or not, how long).
+export const logCall = onDocumentWritten(
+  { document: 'calls/{callId}', maxInstances: 3, memory: '256MiB', timeoutSeconds: 30 },
+  async event => {
+    const before = event.data?.before, after = event.data?.after;
+    const outcome = outcomeOf(before?.data(), after?.data());
+    if (!outcome) return;
+    // While a call is active, the last write before it ends is the answer itself.
+    const seconds = outcome === 'answered' ? (after.updateTime.toMillis() - before.updateTime.toMillis()) / 1000 : 0;
+    await writeLog({ db, FieldValue, callId: event.params.callId, call: after.data(), outcome, seconds });
   }
 );
 
