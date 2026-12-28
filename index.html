@@ -908,7 +908,7 @@ async function registerDevice(user,token){
   const dev=await deviceKey(true);
   if(!dev)return 'legacy';
   let st=await kvGet('state')||{};
-  const tokenHash=await sha(utf8(token)),platform=window.GchatApp?'android':'web';
+  const tokenHash=await sha(utf8(token)),platform=window.GchatApp?(GchatApp.calls?'android-call':'android'):'web';
   // قبل الطلب: لو الرد ضاع، الخروج يعرف إن الجهاز ممكن يكون اتربط بالحساب ده
   st.links=[...new Set([...(st.links||[]),user.uid])];
   await kvSet('state',st);
@@ -2506,6 +2506,8 @@ function ringSound(on,freq){
   if(!on){navigator.vibrate?.(0);return;}
   const beep=()=>{
     if(!call)return;
+    // التطبيق في الخلفية: رنين الأندرويد شغال، فما نرنّش مرتين
+    if(call.incoming&&document.hidden&&window.GchatApp?.calls)return;
     if(call.incoming)navigator.vibrate?.([500,200,500]);
     if(call.silent)return;
     try{
@@ -2630,7 +2632,20 @@ async function incoming(id,d){
   showCall(c,tr('مكالمة صوتية واردة'));ringSound(true,660);
   watchCall(c);
   c.ringLimit=setTimeout(()=>finish(c,null,false),RING_MS);
+  answerIfAsked();
 }
+// «رد» اتضغطت من شاشة الرنين في تطبيق الأندرويد: نرد أول ما المكالمة توصل للصفحة
+let wantCall=null,wantT=null;
+function answerIfAsked(){
+  if(!wantCall||call?.id!==wantCall||!call.incoming)return;
+  wantCall=null;clearTimeout(wantT);answerCall();
+}
+window.GchatAnswerCall=id=>{
+  if(!/^[A-Za-z0-9_-]{1,64}$/.test(id||''))return;
+  wantCall=id;clearTimeout(wantT);
+  wantT=setTimeout(()=>{if(wantCall&&me){wantCall=null;showNotif(tr('المكالمة انتهت'),'info');}},15000);
+  answerIfAsked();
+};
 window.answerCall=async()=>{
   const c=call;
   if(!c?.incoming||c.answering)return;
@@ -2687,6 +2702,8 @@ function leaveCall(){
   if(call)finish(call,null,!call.incoming||!!call.answered);
 }
 window.addEventListener('pagehide',leaveCall);
+{const p=new URLSearchParams(location.search);
+  if(p.has('call')){GchatAnswerCall(p.get('call'));history.replaceState(null,'',location.pathname);}}
 
 // ─── PERMISSIONS ──────────────────────────────────────────
 async function checkPerms(){

@@ -4,7 +4,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
-import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
@@ -17,6 +17,7 @@ import { BadRequest } from './device-auth.js';
 import { createLimiter } from './limiter.js';
 import { defineSecret } from 'firebase-functions/params';
 import { iceServers } from './ice.js';
+import { callEvent, ringDevices } from './call-push.js';
 
 initializeApp();
 const db = getFirestore();
@@ -135,6 +136,22 @@ export const notifyNewMessage = onDocumentCreated(
       });
       if (totals.sent || totals.failed || totals.errors.length) logger.info('notified', totals); // counts and error codes only
     }));
+  }
+);
+
+// Ring the Android app of the person being called, and stop it when the call is no longer waiting.
+export const notifyCall = onDocumentWritten(
+  { document: 'calls/{callId}', maxInstances: 3, memory: '256MiB', timeoutSeconds: 30 },
+  async event => {
+    const before = event.data?.before.data(), after = event.data?.after.data();
+    const type = callEvent(before, after);
+    if (!type) return;
+    const settings = (await db.doc(`settings/${after.to}`).get()).data();
+    const totals = await ringDevices({
+      registry, type, callId: event.params.callId, call: after, settings, session: await sessionOf(after.to),
+      send: message => getMessaging().sendEachForMulticast(message)
+    });
+    if (totals) logger.info('ring', totals);   // counts only
   }
 );
 

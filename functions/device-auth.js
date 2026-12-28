@@ -20,7 +20,7 @@ const FORMATS = {
   signature: /^[A-Za-z0-9_-]{86}$/,    // r||s, 64 bytes
   nonce: /^([A-Za-z0-9_-]{22})?$/,     // 128 bits from the server, empty for a device it never saw
   token: /^[\x21-\x7e]{1,4096}$/,
-  platform: /^(web|android)$/,
+  platform: /^(web|android|android-call)$/,
   uid: /^[A-Za-z0-9_-]{1,128}$/
 };
 
