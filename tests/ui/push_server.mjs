@@ -9,7 +9,8 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const { op, uid, data } = JSON.parse(line);
   let out;
   try {
-    const result = op === 'registerDevice' ? await reg.register(uid, 100, data)
+    const result = op === 'platforms' ? (await reg.targets(uid, [], { disabled: false, validSince: 10, createdAt: 10 })).map(t => t.platform)
+      : op === 'registerDevice' ? await reg.register(uid, 100, data)
       : op === 'releaseDevice' ? await reg.release(data)
       : (await reg.targets(uid, data || [], { disabled: false, validSince: 10, createdAt: 10 })).map(t => t.token);
     out = { result };

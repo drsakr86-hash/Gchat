@@ -139,6 +139,13 @@ with sync_playwright() as p:
     net.evaluate("window.dispatchEvent(new Event('online'))"); idle(net, 7000)   # the offline retries finish first
     check('back online while signed in: the old account is released and the new one registered', sends('gina') == [] and len(sends('hana')) == 1)
 
+    updated = open_page(b, BRIDGE + "localStorage.tok = localStorage.tok || 'tok-200';")
+    load(updated); sign_in(updated, 'rana'); idle(updated, 1500)
+    check('the old app registers as a phone that cannot ring', rpc('platforms', 'rana')['result'] == ['android'])
+    updated.add_init_script('window.GchatApp.calls = true')   # same phone and token after installing the new APK
+    updated.reload(); load(updated); sign_in(updated, 'rana'); idle(updated, 2500)
+    check('after updating, the same phone is registered as one that can ring', rpc('platforms', 'rana')['result'] == ['android-call'])
+
     b.close()
 server.kill()
 print(f'{sum(results)}/{len(results)} passed')
