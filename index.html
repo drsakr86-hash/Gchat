@@ -306,6 +306,8 @@ body.light-mode .emj-panel{background:#fff}
 .call-btns button.no{background:#dc2626;border-color:#dc2626;color:#fff}
 .call-btns button.on{background:var(--text);color:var(--card)}
 #active-chat.blocked #call-btn{display:none!important}
+.call-row{display:flex;align-items:center;gap:8px;background:none;border:0;padding:2px 0;color:inherit;font-family:'Cairo',sans-serif;font-size:13px;cursor:pointer;text-align:start}
+.call-row span{opacity:.75;font-size:11px}
 .modal{background:var(--card);color:var(--text);max-height:90vh;overflow-y:auto;backdrop-filter:blur(20px);border:1px solid rgba(220,38,38,0.15);border-radius:20px;padding:26px;width:340px;max-width:92vw;animation:ctxIn .2s ease}
 .modal h3{font-size:16px;font-weight:700;margin-bottom:14px;color:var(--text)}
 .modal p{font-size:12px;color:var(--muted);margin-bottom:12px}
@@ -474,8 +476,12 @@ body.en .back-btn{transform:scaleX(-1)}
   <div class="call-st" id="call-st" aria-live="polite"></div>
   <div class="call-btns">
     <button id="call-mute" onclick="toggleCallMute()">🎙️<span>كتم</span></button>
+    <button id="call-spk" onclick="toggleSpeaker()" style="display:none">🔊<span>سبيكر</span></button>
     <button id="call-answer" class="yes" onclick="answerCall()">📞<span>رد</span></button>
     <button id="call-end" class="no" onclick="hangUp()">📵<span id="call-end-l">إنهاء</span></button>
+    <button id="call-voice" onclick="voiceAfterCall()" style="display:none">🎤<span id="call-voice-l">رسالة صوتية</span></button>
+    <button id="call-again" class="yes" onclick="callAgain()" style="display:none">📞<span>اتصل تاني</span></button>
+    <button id="call-close" onclick="closeAfterCall()" style="display:none">✕<span id="call-close-l">إغلاق</span></button>
   </div>
   <audio id="call-audio" autoplay playsinline></audio>
 </div>
@@ -773,7 +779,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 
 // ─── اللغة ─────────────────────────────────────────────────
 // المفتاح هو النص العربي نفسه؛ أي نص مش موجود هنا بيظهر زي ما هو
-const EN={"مكالمة صوتية":"Voice call","كتم":"Mute","رد":"Answer","رفض":"Decline","إنهاء":"End","لازم تسمح بالميكروفون علشان المكالمة":"Allow the microphone to make calls","النت ضعيف، بنحاول تاني...":"Weak connection, retrying...","المكالمة اتقطعت":"Call dropped","تعذر الاتصال":"Could not connect","المكالمة انتهت":"Call ended","رفض المكالمة":"Call declined","في مكالمة تانية":"On another call","جاري الاتصال...":"Connecting...","بيرن...":"Ringing...","مفيش رد":"No answer","مكالمة صوتية واردة":"Incoming voice call","ادخل اسم المستخدم أو البريد الإلكتروني":"Enter a username or e-mail","اسم المستخدم أو البريد":"Username or e-mail","اسم المستخدم (مثال: ahmed_1)":"Username (e.g. ahmed_1)","اسم المستخدم من 3 إلى 20: حروف إنجليزي وأرقام و _ ويبدأ بحرف":"Username: 3-20 letters, digits or _, starting with a letter","اسم المستخدم ده محجوز":"That username is taken","اكتب اسم المستخدم أو البريد":"Enter a username or e-mail","⬇️ تحميل":"⬇️ Download"," (المشرف)":" (admin)","+ إضافة عضو":"+ Add member","أدخل البريد":"Enter an e-mail","أدخل البريد وكلمة المرور":"Enter e-mail and password","أدخل البريد وكلمة المرور الأول":"Enter e-mail and password first","أقصى عدد 50 عضو":"50 members at most","أمس":"Yesterday","أنت":"You","إزالة":"Remove","ابدأ المحادثة! 👋":"Say hello! 👋","ابدأ المحادثة...":"Start the chat...","لا توجد محادثات":"No chats yet","ابدأ محادثة جديدة 👆":"Start a new one 👆","اتبعتت":"Sent","اتحفظ":"Saved","اترسلت":"Sent","اتضاف":"Added","اتقرت":"Read","اتنسخت":"Copied","افتح إعدادات Chrome وسمح للميكروفون والكاميرا":"Allow the microphone and camera in Chrome settings","اكتب اسم المجموعة":"Enter a group name","اكتب البريد الإلكتروني الأول ثم اضغط نسيت كلمة المرور":"Type your e-mail first, then tap Forgot password","اكتب بريد العضو":"Enter the member's e-mail","اكمل كل البيانات":"Fill in all fields","اكمل كل الحقول":"Fill in all fields","الأحد":"Sunday","الاثنين":"Monday","الثلاثاء":"Tuesday","الأربعاء":"Wednesday","الخميس":"Thursday","الجمعة":"Friday","السبت":"Saturday","اليوم":"Today","التطبيق يحتاج إذن الميكروفون للرسائل الصوتية":"Microphone permission is needed for voice messages","الخروج من المجموعة؟":"Leave the group?","الرسالة أطول من 10000 حرف":"The message is over 10,000 characters","الصورة أكبر من 10MB":"The photo is over 10MB","الصورة أكبر من 5MB":"The photo is over 5MB","الكاميرا":"Camera","الميكروفون":"Microphone","المحادثة دي فيها مشكلة، ما تبعتش فيها":"This chat has a problem, do not send in it","المحادثة دي ما بقتش متاحة":"This chat is no longer available","المحظورين":"Blocked people","الملف أكبر من 25MB":"The file is over 25MB","انت مضاف تلقائياً":"You are added automatically","بريد العضو":"Member's e-mail","بريد عضو جديد":"New member's e-mail","تأكد من إذن الكاميرا في إعدادات Chrome":"Check the camera permission in Chrome settings","تعديل الرسالة":"Edit message","تعذر إرسال الرسالة":"Could not send the message","تعذر إعادة التوجيه":"Could not forward","تعذر إنشاء المجموعة":"Could not create the group","تعذر الحذف":"Could not delete","تعذر الحفظ":"Could not save","تعذر الخروج من المجموعة":"Could not leave the group","تعذر بدء المحادثة":"Could not start the chat","تعذر تعديل الرسالة":"Could not edit the message","تعذر تنفيذ الطلب":"Could not do that","تعذر حذف المحادثة":"Could not delete the chat","تعذر حفظ الإعدادات":"Could not save settings","تعذر رفع الصورة":"Could not upload the picture","تعذر قراءة الصورة":"Could not read the picture","جاري الإرسال":"Sending","جاري الإرسال...":"Sending...","جاري الإنشاء...":"Creating...","جاري الحذف...":"Deleting...","جاري الدخول...":"Signing in...","حاول تاني بعد شوية":"Try again later","حذف الرسالة":"Delete message","حذف المجموعة؟":"Delete the group?","حذف المحادثة عندك بس؟":"Delete this chat for you only?","حذف المحادثة عندي بس":"Delete chat for me only","حذف المحادثة؟":"Delete the chat?","حذف عند الجميع (تراجع عن الإرسال)":"Delete for everyone (unsend)","حذف عندي":"Delete for me","حذف عندي بس":"Delete for me only","حذف نهائي":"Delete permanently","حظر":"Block","حظر الشخص ده؟":"Block this person?","حفظ الاسم":"Save name","خروج":"Leave","دخول":"Sign in","رسائلها هتختفي عندك ومفيش استرجاع، وهتفضل موجودة عند الباقيين.":"Its messages disappear for you, with no undo. Others keep them.","رسالة جديدة":"New message","ضيف عضو واحد على الأقل":"Add at least one member","عضو":"Member","فشل رفع الصوت":"Voice upload failed","فشل رفع الصورة":"Photo upload failed","فشل رفع الملف":"File upload failed","كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.":"All messages and files are deleted for every member, with no undo.","كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.":"All messages and files are deleted for both of you, with no undo.","كلمة المرور 6 حروف على الأقل":"Password: at least 6 characters","كلمة المرور الجديدة 6 حروف على الأقل":"New password: at least 6 characters","كلمة المرور الجديدة مش متطابقة":"The new passwords do not match","كلمة المرور الحالية غلط":"Current password is wrong","تعذر البحث، حاول بعد دقيقة":"Search failed, try again in a minute","مش لاقي المستخدم ده":"No user with that e-mail","مش ممكن تكلم نفسك 😄":"You can't chat with yourself 😄","مش هتشوف رسائلها بعد كده.":"You won't see its messages any more.","مش هيقدر يبعتلك رسائل في المحادثة الخاصة. المجموعات المشتركة مش بتتأثر.":"They can't message you privately. Shared groups are not affected.","مفيش محادثات تانية":"No other chats","ملف":"File","موجود في المجموعة بالفعل":"Already in the group","نوع الملف ده غير مسموح":"This file type is not allowed","وصلت":"Delivered","يحتاج إذن للكاميرا - اضغط منح الإذن":"Camera permission needed - tap Allow","⏳ جاري الإرسال...":"⏳ Sending...","⏳ جاري تفعيل الإشعارات...":"⏳ Turning notifications on...","⚠️ البريد الإلكتروني ده مش مسجل":"⚠️ That e-mail is not registered","⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة":"⚠️ Notifications failed, tap to retry","⚠️ لازم تأكد إيميلك الأول! افتح الرسالة اللي اتبعتلك واضغط على رابط التأكيد":"⚠️ Confirm your e-mail first: open the message we sent and tap the link","⚠️ وصلت للحد الأقصى (20 جهاز). سجّل خروج من جهاز قديم واضغط هنا":"⚠️ Device limit (20) reached. Sign out of an old device and tap here","⛔ حظر":"⛔ Block","✅ إيميلك متأكد بالفعل! يمكنك الدخول":"✅ Your e-mail is already confirmed, you can sign in","✅ تم إرسال رابط إعادة تعيين كلمة المرور على بريدك! تحقق من الـ Spam لو مش لاقيه":"✅ A reset link was sent. Check Spam if you cannot find it","✅ تم إنشاء الحساب! راجع إيميلك وأكد عنوانك قبل الدخول":"✅ Account created! Confirm your e-mail before signing in","✅ تم تغيير كلمة المرور بنجاح!":"✅ Password changed!","📧 تم إرسال رسالة تأكيد جديدة! راجع الإيميل":"📧 A new confirmation e-mail was sent","🔔 إلغاء الكتم":"🔔 Unmute","🔔 تفعيل الإشعارات":"🔔 Turn on notifications","🔕 الإشعارات مقفولة من إعدادات المتصفح":"🔕 Notifications are blocked in browser settings","🔕 الإشعارات مقفولة من إعدادات الموبايل":"🔕 Notifications are off in phone settings","🔕 كتم 8 ساعات":"🔕 Mute for 8 hours","🔕 كتم أسبوع":"🔕 Mute for a week","🔕 كتم على طول":"🔕 Mute always","🗑️ حذف المجموعة للجميع":"🗑️ Delete group for everyone","🗑️ حذف المحادثة عند الطرفين":"🗑️ Delete chat for both sides","🚪 الخروج من المجموعة":"🚪 Leave group","🗑️ حذف المحادثة":"🗑️ Delete chat","معدّلة":"edited","↪️ رسالة موجّهة":"↪️ Forwarded","🚫 تم حذف هذه الرسالة":"🚫 This message was deleted","خطأ: ":"Error: ","🚫 تم حذف رسالة":"🚫 A message was deleted","📷 صورة":"📷 Photo","🎤 رسالة صوتية":"🎤 Voice message","⏱️ رسالة تختفي":"⏱️ Disappearing message","يكتب...":"is typing...","رسائل تختفي بعد":"Disappear after","يحتاج إذن لـ:":"Permission needed for:"," و ":" and ","تواصل مع أصدقائك في لحظة":"Stay close to your friends","تسجيل دخول":"Sign in","حساب جديد":"New account","البريد الإلكتروني":"E-mail","كلمة المرور":"Password","🔑 نسيت كلمة المرور؟":"🔑 Forgot password?","إعادة إرسال التأكيد":"Resend confirmation","الاسم":"Name","اسمك":"Your name","إنشاء حساب":"Create account","الرسائل":"Chats","تغيير الثيم":"Change theme","👤 حسابي":"👤 My profile","⚙️ الإعدادات":"⚙️ Settings","🔑 تغيير كلمة السر":"🔑 Change password","🚪 خروج":"🚪 Sign out","بحث...":"Search...","+ محادثة":"+ Chat","👥 مجموعة":"👥 Group","جاري التحميل...":"Loading...","اختر محادثة أو ابدأ واحدة جديدة":"Choose a chat or start a new one","رجوع":"Back","بحث في المحادثة":"Search in chat","رسائل تختفي":"Disappearing messages","خيارات المحادثة":"Chat options","ابحث في الرسائل...":"Search messages...","الأقدم":"Older","الأحدث":"Newer","إغلاق":"Close","يحتاج إذن للميكروفون":"Microphone permission needed","منح الإذن":"Allow","صورة جاهزة":"Photo ready","جاري التسجيل...":"Recording...","إلغاء":"Cancel","انت حاظر الشخص ده":"You blocked this person","إلغاء الحظر":"Unblock","إيموجي":"Emoji","مرفق":"Attach","اكتب رسالة...":"Write a message...","كاميرا":"Camera","تسجيل صوتي":"Voice message","💬 بدء محادثة جديدة":"💬 New chat","ادخل البريد الإلكتروني للشخص":"Enter the person's e-mail","ابدأ":"Start","👥 مجموعة جديدة":"👥 New group","اسم المجموعة":"Group name","+ إضافة العضو":"+ Add member","إنشاء":"Create","إعادة توجيه إلى":"Forward to","اضغط على الصورة لتغييرها":"Tap the picture to change it","نبذة عنك":"About you","حفظ":"Save","اللغة":"Language","إخفاء «تمت القراءة»":"Hide read receipts","لما تخفيها، مش هتشوف انت كمان مين قرا رسائلك.":"While hidden, you also won't see who read yours.","ساعات الهدوء":"Quiet hours","من":"From","إلى":"to","مفيش إشعارات في الوقت ده، والرسائل بتوصل عادي.":"No notifications during this time; messages still arrive.","⏱️ الرسائل المختفية":"⏱️ Disappearing messages","↩️ رد":"↩️ Reply","😍 تفاعل":"😍 React","📋 نسخ":"📋 Copy","✏️ تعديل":"✏️ Edit","↪️ إعادة توجيه":"↪️ Forward","📌 تثبيت":"📌 Pin","🗑️ حذف":"🗑️ Delete"};
+const EN={"📞 مكالمة صوتية":"📞 Voice call","سبيكر":"Speaker","رسالة صوتية":"Voice message","اتصل تاني":"Call again","إرسال":"Send","مكالمة صادرة":"Outgoing call","مكالمة واردة":"Incoming call","مكالمة فائتة":"Missed call","لم يتم الرد":"Not answered","مكالمة مرفوضة":"Declined call","كان في مكالمة تانية":"Was on another call","مكالمة صوتية":"Voice call","كتم":"Mute","رد":"Answer","رفض":"Decline","إنهاء":"End","لازم تسمح بالميكروفون علشان المكالمة":"Allow the microphone to make calls","النت ضعيف، بنحاول تاني...":"Weak connection, retrying...","المكالمة اتقطعت":"Call dropped","تعذر الاتصال":"Could not connect","المكالمة انتهت":"Call ended","رفض المكالمة":"Call declined","في مكالمة تانية":"On another call","جاري الاتصال...":"Connecting...","بيرن...":"Ringing...","مفيش رد":"No answer","مكالمة صوتية واردة":"Incoming voice call","ادخل اسم المستخدم أو البريد الإلكتروني":"Enter a username or e-mail","اسم المستخدم أو البريد":"Username or e-mail","اسم المستخدم (مثال: ahmed_1)":"Username (e.g. ahmed_1)","اسم المستخدم من 3 إلى 20: حروف إنجليزي وأرقام و _ ويبدأ بحرف":"Username: 3-20 letters, digits or _, starting with a letter","اسم المستخدم ده محجوز":"That username is taken","اكتب اسم المستخدم أو البريد":"Enter a username or e-mail","⬇️ تحميل":"⬇️ Download"," (المشرف)":" (admin)","+ إضافة عضو":"+ Add member","أدخل البريد":"Enter an e-mail","أدخل البريد وكلمة المرور":"Enter e-mail and password","أدخل البريد وكلمة المرور الأول":"Enter e-mail and password first","أقصى عدد 50 عضو":"50 members at most","أمس":"Yesterday","أنت":"You","إزالة":"Remove","ابدأ المحادثة! 👋":"Say hello! 👋","ابدأ المحادثة...":"Start the chat...","لا توجد محادثات":"No chats yet","ابدأ محادثة جديدة 👆":"Start a new one 👆","اتبعتت":"Sent","اتحفظ":"Saved","اترسلت":"Sent","اتضاف":"Added","اتقرت":"Read","اتنسخت":"Copied","افتح إعدادات Chrome وسمح للميكروفون والكاميرا":"Allow the microphone and camera in Chrome settings","اكتب اسم المجموعة":"Enter a group name","اكتب البريد الإلكتروني الأول ثم اضغط نسيت كلمة المرور":"Type your e-mail first, then tap Forgot password","اكتب بريد العضو":"Enter the member's e-mail","اكمل كل البيانات":"Fill in all fields","اكمل كل الحقول":"Fill in all fields","الأحد":"Sunday","الاثنين":"Monday","الثلاثاء":"Tuesday","الأربعاء":"Wednesday","الخميس":"Thursday","الجمعة":"Friday","السبت":"Saturday","اليوم":"Today","التطبيق يحتاج إذن الميكروفون للرسائل الصوتية":"Microphone permission is needed for voice messages","الخروج من المجموعة؟":"Leave the group?","الرسالة أطول من 10000 حرف":"The message is over 10,000 characters","الصورة أكبر من 10MB":"The photo is over 10MB","الصورة أكبر من 5MB":"The photo is over 5MB","الكاميرا":"Camera","الميكروفون":"Microphone","المحادثة دي فيها مشكلة، ما تبعتش فيها":"This chat has a problem, do not send in it","المحادثة دي ما بقتش متاحة":"This chat is no longer available","المحظورين":"Blocked people","الملف أكبر من 25MB":"The file is over 25MB","انت مضاف تلقائياً":"You are added automatically","بريد العضو":"Member's e-mail","بريد عضو جديد":"New member's e-mail","تأكد من إذن الكاميرا في إعدادات Chrome":"Check the camera permission in Chrome settings","تعديل الرسالة":"Edit message","تعذر إرسال الرسالة":"Could not send the message","تعذر إعادة التوجيه":"Could not forward","تعذر إنشاء المجموعة":"Could not create the group","تعذر الحذف":"Could not delete","تعذر الحفظ":"Could not save","تعذر الخروج من المجموعة":"Could not leave the group","تعذر بدء المحادثة":"Could not start the chat","تعذر تعديل الرسالة":"Could not edit the message","تعذر تنفيذ الطلب":"Could not do that","تعذر حذف المحادثة":"Could not delete the chat","تعذر حفظ الإعدادات":"Could not save settings","تعذر رفع الصورة":"Could not upload the picture","تعذر قراءة الصورة":"Could not read the picture","جاري الإرسال":"Sending","جاري الإرسال...":"Sending...","جاري الإنشاء...":"Creating...","جاري الحذف...":"Deleting...","جاري الدخول...":"Signing in...","حاول تاني بعد شوية":"Try again later","حذف الرسالة":"Delete message","حذف المجموعة؟":"Delete the group?","حذف المحادثة عندك بس؟":"Delete this chat for you only?","حذف المحادثة عندي بس":"Delete chat for me only","حذف المحادثة؟":"Delete the chat?","حذف عند الجميع (تراجع عن الإرسال)":"Delete for everyone (unsend)","حذف عندي":"Delete for me","حذف عندي بس":"Delete for me only","حذف نهائي":"Delete permanently","حظر":"Block","حظر الشخص ده؟":"Block this person?","حفظ الاسم":"Save name","خروج":"Leave","دخول":"Sign in","رسائلها هتختفي عندك ومفيش استرجاع، وهتفضل موجودة عند الباقيين.":"Its messages disappear for you, with no undo. Others keep them.","رسالة جديدة":"New message","ضيف عضو واحد على الأقل":"Add at least one member","عضو":"Member","فشل رفع الصوت":"Voice upload failed","فشل رفع الصورة":"Photo upload failed","فشل رفع الملف":"File upload failed","كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.":"All messages and files are deleted for every member, with no undo.","كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.":"All messages and files are deleted for both of you, with no undo.","كلمة المرور 6 حروف على الأقل":"Password: at least 6 characters","كلمة المرور الجديدة 6 حروف على الأقل":"New password: at least 6 characters","كلمة المرور الجديدة مش متطابقة":"The new passwords do not match","كلمة المرور الحالية غلط":"Current password is wrong","تعذر البحث، حاول بعد دقيقة":"Search failed, try again in a minute","مش لاقي المستخدم ده":"No user with that e-mail","مش ممكن تكلم نفسك 😄":"You can't chat with yourself 😄","مش هتشوف رسائلها بعد كده.":"You won't see its messages any more.","مش هيقدر يبعتلك رسائل في المحادثة الخاصة. المجموعات المشتركة مش بتتأثر.":"They can't message you privately. Shared groups are not affected.","مفيش محادثات تانية":"No other chats","ملف":"File","موجود في المجموعة بالفعل":"Already in the group","نوع الملف ده غير مسموح":"This file type is not allowed","وصلت":"Delivered","يحتاج إذن للكاميرا - اضغط منح الإذن":"Camera permission needed - tap Allow","⏳ جاري الإرسال...":"⏳ Sending...","⏳ جاري تفعيل الإشعارات...":"⏳ Turning notifications on...","⚠️ البريد الإلكتروني ده مش مسجل":"⚠️ That e-mail is not registered","⚠️ تعذر تفعيل الإشعارات، اضغط للمحاولة":"⚠️ Notifications failed, tap to retry","⚠️ لازم تأكد إيميلك الأول! افتح الرسالة اللي اتبعتلك واضغط على رابط التأكيد":"⚠️ Confirm your e-mail first: open the message we sent and tap the link","⚠️ وصلت للحد الأقصى (20 جهاز). سجّل خروج من جهاز قديم واضغط هنا":"⚠️ Device limit (20) reached. Sign out of an old device and tap here","⛔ حظر":"⛔ Block","✅ إيميلك متأكد بالفعل! يمكنك الدخول":"✅ Your e-mail is already confirmed, you can sign in","✅ تم إرسال رابط إعادة تعيين كلمة المرور على بريدك! تحقق من الـ Spam لو مش لاقيه":"✅ A reset link was sent. Check Spam if you cannot find it","✅ تم إنشاء الحساب! راجع إيميلك وأكد عنوانك قبل الدخول":"✅ Account created! Confirm your e-mail before signing in","✅ تم تغيير كلمة المرور بنجاح!":"✅ Password changed!","📧 تم إرسال رسالة تأكيد جديدة! راجع الإيميل":"📧 A new confirmation e-mail was sent","🔔 إلغاء الكتم":"🔔 Unmute","🔔 تفعيل الإشعارات":"🔔 Turn on notifications","🔕 الإشعارات مقفولة من إعدادات المتصفح":"🔕 Notifications are blocked in browser settings","🔕 الإشعارات مقفولة من إعدادات الموبايل":"🔕 Notifications are off in phone settings","🔕 كتم 8 ساعات":"🔕 Mute for 8 hours","🔕 كتم أسبوع":"🔕 Mute for a week","🔕 كتم على طول":"🔕 Mute always","🗑️ حذف المجموعة للجميع":"🗑️ Delete group for everyone","🗑️ حذف المحادثة عند الطرفين":"🗑️ Delete chat for both sides","🚪 الخروج من المجموعة":"🚪 Leave group","🗑️ حذف المحادثة":"🗑️ Delete chat","معدّلة":"edited","↪️ رسالة موجّهة":"↪️ Forwarded","🚫 تم حذف هذه الرسالة":"🚫 This message was deleted","خطأ: ":"Error: ","🚫 تم حذف رسالة":"🚫 A message was deleted","📷 صورة":"📷 Photo","🎤 رسالة صوتية":"🎤 Voice message","⏱️ رسالة تختفي":"⏱️ Disappearing message","يكتب...":"is typing...","رسائل تختفي بعد":"Disappear after","يحتاج إذن لـ:":"Permission needed for:"," و ":" and ","تواصل مع أصدقائك في لحظة":"Stay close to your friends","تسجيل دخول":"Sign in","حساب جديد":"New account","البريد الإلكتروني":"E-mail","كلمة المرور":"Password","🔑 نسيت كلمة المرور؟":"🔑 Forgot password?","إعادة إرسال التأكيد":"Resend confirmation","الاسم":"Name","اسمك":"Your name","إنشاء حساب":"Create account","الرسائل":"Chats","تغيير الثيم":"Change theme","👤 حسابي":"👤 My profile","⚙️ الإعدادات":"⚙️ Settings","🔑 تغيير كلمة السر":"🔑 Change password","🚪 خروج":"🚪 Sign out","بحث...":"Search...","+ محادثة":"+ Chat","👥 مجموعة":"👥 Group","جاري التحميل...":"Loading...","اختر محادثة أو ابدأ واحدة جديدة":"Choose a chat or start a new one","رجوع":"Back","بحث في المحادثة":"Search in chat","رسائل تختفي":"Disappearing messages","خيارات المحادثة":"Chat options","ابحث في الرسائل...":"Search messages...","الأقدم":"Older","الأحدث":"Newer","إغلاق":"Close","يحتاج إذن للميكروفون":"Microphone permission needed","منح الإذن":"Allow","صورة جاهزة":"Photo ready","جاري التسجيل...":"Recording...","إلغاء":"Cancel","انت حاظر الشخص ده":"You blocked this person","إلغاء الحظر":"Unblock","إيموجي":"Emoji","مرفق":"Attach","اكتب رسالة...":"Write a message...","كاميرا":"Camera","تسجيل صوتي":"Voice message","💬 بدء محادثة جديدة":"💬 New chat","ادخل البريد الإلكتروني للشخص":"Enter the person's e-mail","ابدأ":"Start","👥 مجموعة جديدة":"👥 New group","اسم المجموعة":"Group name","+ إضافة العضو":"+ Add member","إنشاء":"Create","إعادة توجيه إلى":"Forward to","اضغط على الصورة لتغييرها":"Tap the picture to change it","نبذة عنك":"About you","حفظ":"Save","اللغة":"Language","إخفاء «تمت القراءة»":"Hide read receipts","لما تخفيها، مش هتشوف انت كمان مين قرا رسائلك.":"While hidden, you also won't see who read yours.","ساعات الهدوء":"Quiet hours","من":"From","إلى":"to","مفيش إشعارات في الوقت ده، والرسائل بتوصل عادي.":"No notifications during this time; messages still arrive.","⏱️ الرسائل المختفية":"⏱️ Disappearing messages","↩️ رد":"↩️ Reply","😍 تفاعل":"😍 React","📋 نسخ":"📋 Copy","✏️ تعديل":"✏️ Edit","↪️ إعادة توجيه":"↪️ Forward","📌 تثبيت":"📌 Pin","🗑️ حذف":"🗑️ Delete"};
 const LANG=localStorage.getItem('gchat-lang')==='en'?'en':'ar';
 const LOCALE=LANG==='en'?'en-GB':'ar-EG',SEP=LANG==='en'?', ':'، ';
 const tr=ar=>LANG==='en'?EN[ar]??ar:ar;
@@ -1099,7 +1105,7 @@ const cut=(t,n=200)=>{const a=Array.from(String(t||''));return a.length>n?a.slic
 const expired=m=>!!m.expireAt&&m.expireAt.toMillis()<=Date.now();
 const HIDDEN='⏱️ رسالة تختفي';
 // ملخص الرسالة للرد والتثبيت (نص الرسالة المختفية ما يتنسخش)
-const summary=m=>m.disappearAt?HIDDEN:m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.type==='file'?cut('📎 '+m.fileName):cut(m.text);
+const summary=m=>m.disappearAt?HIDDEN:m.type==='call'?'📞 مكالمة صوتية':m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.type==='file'?cut('📎 '+m.fileName):cut(m.text);
 
 let me=null,chatId=null,otherUser=null,msgUnsub=null,cvUnsub=null;
 let allCvs=[],pendImg=null,toastT=null;
@@ -1427,7 +1433,7 @@ contactsEl.addEventListener('click',e=>{
 // ─── OPEN CHAT ─────────────────────────────────────────────
 // كل حاجة تخص المحادثة السابقة (مسودة، رد، صورة، تسجيل) تتمسح عشان ما تروحش لشخص تاني
 function resetComposer(){
-  cancelVoice();closeSearch(true);pendImg=null;replyTo=null;editing=null;msgLimit=100;ctxMsgId=null;ctxMsgData=null;
+  endAfter();cancelVoice();closeSearch(true);pendImg=null;replyTo=null;editing=null;msgLimit=100;ctxMsgId=null;ctxMsgData=null;
   document.getElementById('img-prev-wrap').classList.remove('show');
   document.getElementById('reply-bar').classList.remove('show');
   document.getElementById('ctx-menu').classList.remove('show');
@@ -1656,7 +1662,11 @@ function renderMsgs(msgs){
     }
 
     let bubble='';
-    if(m.type==='image'){
+    if(m.type==='call'){
+      const missed=m.outcome!=='answered';
+      const label={answered:isMe?'مكالمة صادرة':'مكالمة واردة',missed:isMe?'لم يتم الرد':'مكالمة فائتة',declined:'مكالمة مرفوضة',busy:isMe?'كان في مكالمة تانية':'مكالمة فائتة'}[m.outcome]||'مكالمة صوتية';
+      bubble=`<div class="mb" ${mb}><button class="call-row" data-act="callback" title="${tr('اتصل تاني')}">${missed?'📵':'📞'} <b>${tr(label)}</b>${m.outcome==='answered'?`<span>${fmtSecs(Number(m.duration)||0)}</span>`:''}</button>${te}</div>`;
+    }else if(m.type==='image'){
       bubble=`<div class="mb mimg-b" ${mb}>${who}${replyHtml}<img class="mimg" src="${esc(safeUrl(m.imageUrl))}" data-act="zoom" loading="lazy"/>${te}</div>`;
     }else if(m.type==='file'){
       const ext=m.fileName?.split('.').pop().toLowerCase()||'';
@@ -1713,6 +1723,7 @@ document.getElementById('msgs').addEventListener('click',e=>{
   const {act,target,emoji}=el.dataset,m=window._msgs?.[target];
   if(act==='goto')scrollToMsg(target);
   else if(act==='react')toggleReact(target,emoji);
+  else if(act==='callback')startCall();
   else if(act==='zoom')openLbox(el.getAttribute('src'));
   else if(act==='play'&&safeUrl(m?.audioUrl))playAudio(safeUrl(m.audioUrl),el);
   else if(act==='download'&&safeUrl(m?.fileUrl))downloadFile(safeUrl(m.fileUrl),m.fileName||'file');
@@ -1760,7 +1771,7 @@ window.showCtx=(e,msgId)=>{
   if(m&&!m.deleted){
     if(m.type!=='text'||m.disappearAt)document.getElementById('ctx-copy').style.display='none';
     if(!canEdit(m))document.getElementById('ctx-edit').style.display='none';
-    if(m.disappearAt)document.getElementById('ctx-fwd').style.display='none';
+    if(m.disappearAt||m.type==='call')document.getElementById('ctx-fwd').style.display='none';
   }
   menu.classList.add('show');
 };
@@ -2514,7 +2525,49 @@ function ringSound(on,freq){
   };
   beep();ringT=setInterval(beep,2500);
 }
+// أزرار ما بعد المكالمة، والسبيكر (محتاج تطبيق أندرويد 1.2 أو أحدث؛ المتصفح ما بيتحكمش في السماعة)
+let after=null,recT=null,spk=false;
+const phoneAudio=()=>typeof window.GchatApp?.callAudio==='function';
+const btn=(id,on)=>{document.getElementById(id).style.display=on?'':'none';};
+function audioMode(on){spk=false;document.getElementById('call-spk').classList.remove('on');if(phoneAudio())GchatApp.callAudio(on);}
+window.toggleSpeaker=()=>{
+  if(!call||!phoneAudio())return;
+  spk=!spk;GchatApp.speaker(spk);
+  document.getElementById('call-spk').classList.toggle('on',spk);
+};
+// محدش رد: نعرض رسالة صوتية أو محاولة تانية بدل ما الشاشة تختفي
+function showAfter(c,message){
+  after={cid:c.cid,peer:c.peer};
+  callStatus(message);
+  for(const id of ['call-spk','call-answer','call-mute','call-end'])btn(id,false);
+  for(const id of ['call-voice','call-again','call-close'])btn(id,true);
+  document.getElementById('call-voice-l').textContent=tr('رسالة صوتية');
+  document.getElementById('call-close-l').textContent=tr('إغلاق');
+  document.getElementById('call-voice').classList.remove('on');
+  document.getElementById('call-ov').classList.add('show');
+}
+function endAfter(){
+  if(!after)return;
+  after=null;clearInterval(recT);recT=null;
+  for(const id of ['call-voice','call-again','call-close'])btn(id,false);
+  btn('call-end',true);
+  document.getElementById('call-ov').classList.remove('show');
+}
+window.closeAfterCall=()=>{if(recT)cancelVoice();endAfter();};
+window.callAgain=()=>{if(recT)cancelVoice();const same=after?.cid===chatId;endAfter();if(same)startCall();};
+window.voiceAfterCall=()=>{
+  if(!after||after.cid!==chatId)return;
+  if(recT){stopVoice();endAfter();return;}   // الضغطة التانية بتبعت
+  startVoice();
+  document.getElementById('call-voice-l').textContent=tr('إرسال');
+  document.getElementById('call-close-l').textContent=tr('إلغاء');
+  document.getElementById('call-voice').classList.add('on');
+  recT=setInterval(()=>{if(mediaRecorder?.state==='recording')callStatus(tr('جاري التسجيل...')+' '+fmtSecs(voiceSecs));},300);
+};
 function showCall(c,status){
+  endAfter();
+  btn('call-end',true);
+  btn('call-spk',phoneAudio()&&!(c.incoming&&!c.answered));
   document.getElementById('call-av').innerHTML=avatar(c.peer,gl(c.peer.name));
   document.getElementById('call-nm').textContent=c.peer.name||'';
   callStatus(status);
@@ -2568,8 +2621,8 @@ function watchCall(c){
     const d=snap.data();
     if(!d||call!==c)return;
     if(d.status==='ended')finish(c,tr('المكالمة انتهت'),false);
-    else if(d.status==='declined')finish(c,tr('رفض المكالمة'),false);
-    else if(d.status==='busy')finish(c,tr('في مكالمة تانية'),false);
+    else if(d.status==='declined')finish(c,tr('رفض المكالمة'),false,'ended',true);
+    else if(d.status==='busy')finish(c,tr('في مكالمة تانية'),false,'ended',true);
     else if(d.status==='active'){
       // رد من جهاز تاني على نفس الحساب
       if(c.incoming&&!c.answering){finish(c,null,false);return;}
@@ -2588,6 +2641,7 @@ window.startCall=async()=>{
   const c=call=newCall({id:doc(collection(db,'calls')).id,cid:chatId,peer:otherUser,incoming:false});
   showCall(c,tr('جاري الاتصال...'));
   c.stream=await openMic();
+  if(c.stream&&call===c)audioMode(true);
   if(!c.stream||call!==c){c.stream?.getTracks().forEach(t=>t.stop());if(call===c)finish(c,null,false);return;}
   try{
     const servers=await iceServers(c.cid);
@@ -2602,7 +2656,7 @@ window.startCall=async()=>{
     if(call!==c){updateDoc(doc(db,'calls',c.id),{status:'ended'}).catch(()=>{});return;}
     sendIce(c);watchCall(c);
     callStatus(tr('بيرن...'));ringSound(true,440);
-    c.ringLimit=setTimeout(()=>finish(c,tr('مفيش رد')),RING_MS);
+    c.ringLimit=setTimeout(()=>finish(c,tr('مفيش رد'),true,'ended',true),RING_MS);
   }catch(e){
     console.warn('call',e.code||e.name);
     finish(c,tr('تعذر الاتصال'),false);
@@ -2652,7 +2706,7 @@ window.answerCall=async()=>{
   if(call!==c){c.stream?.getTracks().forEach(t=>t.stop());return;}
   // من غير ميكروفون نسيبها ترن، يمكن يسمح ويرد تاني
   if(!c.stream){c.answering=false;c.ringLimit=setTimeout(()=>finish(c,null,false),RING_MS);return;}
-  c.answered=true;showCall(c,tr('جاري الاتصال...'));
+  c.answered=true;audioMode(true);showCall(c,tr('جاري الاتصال...'));
   try{
     const servers=await iceServers(c.cid);
     if(call!==c)return;
@@ -2681,7 +2735,7 @@ window.hangUp=()=>{
   finish(c,null,true,c.incoming&&!c.answered?'declined':'ended');
 };
 // يقفل المكالمة هنا، ولو write يبلغ الطرف التاني
-function finish(c,message,write=true,status='ended'){
+function finish(c,message,write=true,status='ended',noAnswer=false){
   if(c.done)return;
   c.done=true;
   if(write&&(c.ready||c.incoming))updateDoc(doc(db,'calls',c.id),{status}).catch(e=>console.warn('end',e.code));
@@ -2690,13 +2744,15 @@ function finish(c,message,write=true,status='ended'){
   c.stream?.getTracks().forEach(t=>t.stop());
   c.pc?.close();
   if(call!==c)return;
-  call=null;ringSound(false);
+  call=null;ringSound(false);audioMode(false);
   document.getElementById('call-audio').srcObject=null;
+  if(noAnswer&&!c.incoming&&!c.answered&&c.cid===chatId){showAfter(c,message);return;}
   document.getElementById('call-ov').classList.remove('show');
   if(message)showNotif(message,'info');
 }
 // خروج من الصفحة أو الحساب: مكالمة لسه بترن عندي تفضل ترن على أجهزتي التانية
 function leaveCall(){
+  closeAfterCall();
   if(call)finish(call,null,!call.incoming||!!call.answered);
 }
 window.addEventListener('pagehide',leaveCall);

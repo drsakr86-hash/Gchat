@@ -72,7 +72,39 @@ def main():
 
         check('a second call rings', dial())
         c.click('#call-end')
-        check('declining tells the caller', pump(lambda: not shown(a) and not shown(c)) and 'declined' in calls(a))
+        check('declining tells the caller', pump(lambda: not shown(c) and a.is_visible('#call-voice')) and 'declined' in calls(a))
+        check('and the caller is offered a voice message or another try',
+              a.is_visible('#call-again') and a.is_visible('#call-close') and not a.is_visible('#call-end'))
+        shot(a, 'call-no-answer')
+        audios = lambda: a.evaluate("[...window.__fake.docs].filter(([k,v])=>k.startsWith('conversations/a_b/messages/')&&v.type==='audio').length")
+        a.click('#call-voice'); pump(lambda: False, 2.5); shot(a, 'call-recording')
+        check('recording shows on the call screen', ':' in status(a))
+        a.click('#call-voice')
+        check('the second tap sends the voice message', pump(lambda: audios() == 1 and not shown(a)))
+        check('a call rings again', dial())
+        c.click('#call-end'); pump(lambda: a.is_visible('#call-voice'))
+        a.click('#call-voice'); pump(lambda: False, 1.5); a.click('#call-close')
+        pump(lambda: False, 1)
+        check('cancelling sends nothing and releases the screen', audios() == 1 and not shown(a) and not a.is_visible('#voice-rec'))
+        a.evaluate("window.__spk = []; window.GchatApp = { calls: true, callAudio: on => __spk.push('call ' + on), speaker: on => __spk.push('speaker ' + on) }")
+        check('a call rings on a phone with the speaker button', dial() and a.is_visible('#call-spk'))
+        check('no speaker button before answering', not c.is_visible('#call-spk'))
+        c.click('#call-answer'); pump(lambda: ':' in status(a))
+        a.click('#call-spk'); shot(a, 'call-speaker'); a.click('#call-spk')
+        c.click('#call-end'); pump(lambda: not shown(a) and not shown(c))
+        check('speaker on, off, and the phone goes back to normal',
+              a.evaluate('__spk') == ['call true', 'speaker true', 'speaker false', 'call false'])
+        a.evaluate('delete window.GchatApp')
+        a.evaluate("""() => { const F = window.__fake, T = F.T;
+          [['missed',0,'a'],['answered',135,'a'],['missed',0,'b']].forEach(([outcome,duration,from],i) =>
+            F.docs.set('conversations/a_b/messages/call_t'+i, {type:'call', outcome, duration, senderId:from, time:T(Date.now()+i), readBy:['a','b']}));
+          F.poke(); }""")
+        pump(lambda: a.locator('.call-row').count() == 3, 5)
+        text = ' | '.join(a.locator('.call-row').all_inner_texts()); shot(a, 'call-log')
+        check('the chat shows the calls', all(w in text for w in ('لم يتم الرد', 'مكالمة صادرة', '2:15', 'مكالمة فائتة')))
+        a.locator('.call-row').last.click()
+        check('tapping a call line calls back', pump(lambda: shown(c) and c.is_visible('#call-answer')))
+        a.click('#call-end'); pump(lambda: not shown(c))
 
         check('a third call rings', dial())
         a.click('#call-end')
