@@ -24,9 +24,9 @@ service cloud.firestore {
               || (request.resource.data.photo is string
                   && request.resource.data.photo.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/avatars%2F' + userId + '%2F.*')));
       }
-      allow get: if verified() || (signedIn() && uid() == userId);
-      // Finding one person by e-mail only; nobody can download the whole list.
-      allow list: if verified() && request.query.limit <= 1;
+      // Private: the address is in here. Others read profiles/{uid}; finding someone is the findUser function.
+      allow get: if signedIn() && uid() == userId;
+      allow list: if false;
       allow create: if signedIn() && uid() == userId && request.resource.data.uid == userId && ownEmail() && validName()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'createdAt', 'fcmTokens']);
       allow update: if signedIn() && uid() == userId && request.resource.data.uid == userId
