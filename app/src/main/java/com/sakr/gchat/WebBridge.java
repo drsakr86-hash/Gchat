@@ -52,6 +52,16 @@ final class WebBridge {
     }
 
     @JavascriptInterface
+    public void callAudio(boolean on) {
+        activity.runOnUiThread(() -> activity.callAudio.call(on));
+    }
+
+    @JavascriptInterface
+    public void speaker(boolean on) {
+        activity.runOnUiThread(() -> activity.callAudio.speaker(on));
+    }
+
+    @JavascriptInterface
     public void deleteToken() {
         FirebaseMessaging.getInstance().deleteToken();
         activity.clearNotifications();

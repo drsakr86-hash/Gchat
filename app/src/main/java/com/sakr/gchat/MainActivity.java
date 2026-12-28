@@ -71,6 +71,8 @@ public class MainActivity extends Activity {
     private static final int REQ_MEDIA = 3;
     private static final int REQ_NOTIFY = 4;
 
+    CallAudio callAudio;
+
     private FrameLayout root;
     private WebView web;
     private View errorView;
@@ -96,6 +98,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         bridgeJs = readAsset("bridge.js");
+        callAudio = new CallAudio(this);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.brand));
@@ -246,6 +249,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (filesCallback != null) filesCallback.onReceiveValue(null);
         filesCallback = null;
+        callAudio.call(false);
         root.removeAllViews();
         web.destroy();
         super.onDestroy();
@@ -312,6 +316,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             loadFailed = false;
+            callAudio.call(false); // a reload ends the page's call without telling us
         }
 
         @Override
