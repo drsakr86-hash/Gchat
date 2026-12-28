@@ -31,7 +31,7 @@ test('a stranger cannot read or change a chat', async () => {
   await no(deleteDoc(doc(x, M, 'm'))); await no(getDoc(doc(anon, 'users/a')));
 });
 test('everything the app does still works for members', async () => {
-  await ok(getDocs(query(collection(b, 'users'), where('email', '==', 'a@t'), limit(1)))); await ok(updateDoc(doc(b, 'users/b'), { fcmTokens: arrayUnion('t') }));
+  await ok(getDoc(doc(b, 'users/b'))); await ok(updateDoc(doc(b, 'users/b'), { fcmTokens: arrayUnion('t') }));
   await ok(getDocs(query(collection(b, 'conversations'), where('members', 'array-contains', 'b')))); await ok(getDoc(doc(b, 'conversations/a_b')));
   await ok(getDocs(query(collection(b, M), orderBy('time'), limit(100)))); await ok(addDoc(collection(b, M), msg('b')));
   await ok(updateDoc(doc(b, 'conversations/a_b'), { lastMsg: 'yo', 'unreadCount.a': 2, pinnedMsgId: 'm', disappearAfter: 5 }));
@@ -288,4 +288,19 @@ test('voice calls: only the two of a chat, forward-only states, and no call past
   await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'settings/b'), { blocked: ['a'] }));
   await no(setDoc(doc(a, 'calls/2'), call()));
   await no(setDoc(doc(b, 'calls/3'), call({ from: 'b', to: 'a', members: ['b', 'a'] })));
+});
+
+test('public cards: read one by id, never listed or written by a client', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'profiles/a'), { uid: 'a', name: 'a' }));
+  await ok(getDoc(doc(x, 'profiles/a'))); await ok(getDoc(doc(a, 'profiles/a')));
+  await no(getDocs(collection(x, 'profiles'))); await no(getDocs(query(collection(x, 'profiles'), limit(1))));
+  await no(setDoc(doc(a, 'profiles/a'), { uid: 'a', name: 'z' })); await no(deleteDoc(doc(a, 'profiles/a')));
+  await no(getDoc(doc(anon, 'profiles/a'))); await no(getDoc(doc(as('a', { email_verified: false }).firestore(), 'profiles/a')));
+});
+
+test('an account record is private: not readable or searchable by anyone else', async () => {
+  await ok(getDoc(doc(a, 'users/a'))); await no(getDoc(doc(x, 'users/a')));
+  await no(getDocs(query(collection(x, 'users'), where('email', '==', 'a@t'), limit(1))));
+  await no(getDocs(query(collection(x, 'users'), limit(1))));
+  await no(getDocs(query(collection(a, 'users'), where('email', '==', 'a@t'), limit(1))));
 });

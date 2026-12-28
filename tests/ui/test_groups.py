@@ -119,6 +119,7 @@ def main():
         check('and the group leaves my list', page.locator(f'.ci[data-cid="{gid.split("/")[1]}"]').count() == 0 and not page.is_visible('#active-chat'))
         check('no script errors', not errors)
         if errors: print(errors)
+        check('no read of another person\'s account record', not page.evaluate('window.__fake.denied || null'))
         b.close()
     print(f'{sum(results)}/{len(results)} passed')
     sys.exit(0 if all(results) else 1)

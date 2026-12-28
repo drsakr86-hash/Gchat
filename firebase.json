@@ -8,6 +8,7 @@
       "*.test.js",
       "memory-db.js",
       "device-fixture.js",
+      "backfill-profiles.js",
       "*.log"
     ]
   },

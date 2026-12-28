@@ -25,8 +25,23 @@ function run(q) {
   return r;
 }
 const querySnap = (keys, changes = []) => ({ docs: keys.map(snapDoc), empty: !keys.length, docChanges: () => changes });
-export const getDoc = async r => snapDoc(r.path);
-export const getDocs = async q => querySnap(run(q));
+// The public card the server keeps (functions/profiles.js), derived here from the users record.
+const card = u => u && Object.fromEntries(['uid', 'name', 'username', 'photo', 'about'].filter(k => typeof u[k] === 'string').map(k => [k, u[k]]));
+// As the rules say: a person reads only their own users record and can never search that collection.
+const denied = () => Object.assign(new Error('denied'), { code: 'permission-denied' });
+export const getDoc = async r => {
+  const [col, id] = r.path.split('/');
+  if (col === 'users' && id !== S.auth?.uid) { (S.denied ??= []).push(r.path); throw denied(); }
+  if (col === 'profiles') { const d = card(S.docs.get('users/' + id)); return { id, exists: () => !!d, data: () => d && { ...d } }; }
+  return snapDoc(r.path);
+};
+export const getDocs = async q => { if (q.path === 'users') { (S.denied ??= []).push(q.path); throw denied(); } return querySnap(run(q)); };
+function findUser(text) {
+  const uid = text.includes('@') && text.indexOf('@') > 0
+    ? [...S.docs.keys()].find(k => k.startsWith('users/') && S.docs.get(k).email === text)?.slice(6)
+    : S.docs.get('usernames/' + text.replace(/^@/, ''))?.uid;
+  return { data: { user: card(S.docs.get('users/' + uid)) || null } };
+}
 function emit(sub) {
   if (sub.ref.path.split('/').length % 2 === 0 && !sub.ref.parts) {
     // زي Firestore الحقيقي: مستمع المستند ما يشتغلش إلا لو المستند اتغير
@@ -75,6 +90,7 @@ export const getMessaging = () => ({}), getToken = async () => '', deleteToken =
 // Callable functions: handed to the test's server (test_push.py), if there is one.
 export const getFunctions = () => ({});
 export const httpsCallable = (f, name) => async data => {
+  if (name === 'findUser') return findUser(data.text);
   const r = await window.__server(name, data, S.auth && S.auth.uid);
   if (r.error) throw Object.assign(new Error(r.error), { code: r.error });
   return { data: r.result };
