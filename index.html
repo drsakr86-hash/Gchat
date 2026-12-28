@@ -2640,10 +2640,12 @@ function answerIfAsked(){
   if(!wantCall||call?.id!==wantCall||!call.incoming)return;
   wantCall=null;clearTimeout(wantT);answerCall();
 }
-window.GchatAnswerCall=id=>{
-  if(!/^[A-Za-z0-9_-]{1,64}$/.test(id||''))return;
+// الرقم بييجي من التطبيق نفسه بس (مش من رابط)، علشان مفيش لينك يقدر يفتح الميكروفون
+window.GchatAnswerCall=()=>{
+  const id=window.GchatApp?.takeCall?.();
+  if(!id)return;
   wantCall=id;clearTimeout(wantT);
-  wantT=setTimeout(()=>{if(wantCall&&me){wantCall=null;showNotif(tr('المكالمة انتهت'),'info');}},15000);
+  wantT=setTimeout(()=>{if(wantCall&&me){wantCall=null;showNotif(tr('المكالمة انتهت'),'info');}},25000);
   answerIfAsked();
 };
 window.answerCall=async()=>{
@@ -2702,8 +2704,7 @@ function leaveCall(){
   if(call)finish(call,null,!call.incoming||!!call.answered);
 }
 window.addEventListener('pagehide',leaveCall);
-{const p=new URLSearchParams(location.search);
-  if(p.has('call')){GchatAnswerCall(p.get('call'));history.replaceState(null,'',location.pathname);}}
+GchatAnswerCall();   // «رد» والتطبيق كان مقفول
 
 // ─── PERMISSIONS ──────────────────────────────────────────
 async function checkPerms(){

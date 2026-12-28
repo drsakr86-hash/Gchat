@@ -78,18 +78,19 @@ def main():
         a.click('#call-end')
         check('the caller giving up stops the ringing', pump(lambda: not shown(c)))
 
+        press = lambda cid: c.evaluate('id => { window.GchatApp = { calls: true, takeCall: () => { const x = id; id = null; return x; } }; GchatAnswerCall(); delete window.GchatApp; }', cid)
         ids = lambda: a.evaluate("[...window.__fake.docs].filter(([k,v])=>/^calls\\/[^/]+$/.test(k)&&v.status==='ringing').map(([k])=>k.split('/')[1])")
         connected = lambda: all(x.evaluate("window.__pcs.at(-1)?.connectionState") == 'connected' for x in (a, c))
         a.click('#call-btn'); a.wait_for_function("document.getElementById('call-st').textContent === 'بيرن...'")
-        c.evaluate('id => window.GchatAnswerCall(id)', ids()[0])   # pressed on the Android screen before the page saw the call
+        press(ids()[0])   # pressed on the Android screen before the page saw the call
         check('answer pressed on the phone screen connects when the call arrives', pump(connected))
         c.click('#call-end'); pump(lambda: not shown(a) and not shown(c))
         check('a call rings again', dial())
-        c.evaluate('id => window.GchatAnswerCall(id)', ids()[0])
+        press(ids()[0])
         check('answer pressed while the page already rings', pump(connected))
         c.click('#call-end'); pump(lambda: not shown(a) and not shown(c))
         check('a new call rings', dial())
-        c.evaluate("window.GchatAnswerCall('someOtherCall123')"); pump(lambda: False, 1)
+        press('someOtherCall123'); pump(lambda: False, 1)
         check('an answer for another call does not answer this one', c.is_visible('#call-answer'))
         c.click('#call-end'); pump(lambda: not shown(a) and not shown(c))
 
