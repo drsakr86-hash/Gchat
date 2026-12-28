@@ -163,6 +163,7 @@ def main():
         page.wait_for_function('window.__fake && window.__fake.authCb')
         check('switching back to Arabic restores right to left', page.get_attribute('html', 'dir') == 'rtl' and 'كلمة المرور' in page.inner_text('#auth-screen'))
         check('no script errors (English)', not errors) or print(errors)
+        check('the app never reads another person\'s account record', not page.evaluate('window.__fake.denied || null'))
         b.close()
     print(f'{sum(results)}/{len(results)} passed')
     sys.exit(0 if all(results) else 1)

@@ -43,6 +43,12 @@ service cloud.firestore {
       }
     }
 
+    // What other people see of someone: written by the server from users/{uid}. No e-mail, no list.
+    match /profiles/{userId} {
+      allow get: if verified();
+      allow list, write: if false;
+    }
+
     // One document per username, so two people cannot take the same one.
     // It can be looked up by exact name but never listed.
     match /usernames/{handle} {

@@ -18,6 +18,7 @@ import { createLimiter } from './limiter.js';
 import { defineSecret } from 'firebase-functions/params';
 import { iceServers } from './ice.js';
 import { callEvent, ringDevices } from './call-push.js';
+import { findProfile, syncProfile } from './profiles.js';
 
 initializeApp();
 const db = getFirestore();
@@ -35,6 +36,7 @@ const forwardLimit = createLimiter({ perKey: 20, total: 60 });
 const callLimit = createLimiter({ perKey: 20, total: 60 });
 const TURN_KEY_ID = defineSecret('TURN_KEY_ID');
 const TURN_KEY_API_TOKEN = defineSecret('TURN_KEY_API_TOKEN');
+const findLimit = createLimiter({ perKey: 10, total: 60 });
 const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
@@ -99,6 +101,25 @@ export const getIceServers = onCall({ ...CALL, secrets: [TURN_KEY_ID, TURN_KEY_A
     throw new HttpsError('internal', 'failed');
   }
 });
+
+// Starting a chat: one person by exact e-mail or username. Clients cannot search profiles themselves.
+export const findUser = onCall(CALL, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!findLimit(req.auth.uid)) throw busy();
+  try {
+    return await findProfile({ db, text: req.data && req.data.text });
+  } catch (e) {
+    if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
+    logger.error('find failed', { code: e.code });   // never the searched text
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
+// Keeps profiles/{uid}, the card other people read, in step with users/{uid}.
+export const syncUserProfile = onDocumentWritten(
+  { document: 'users/{userId}', maxInstances: 3, memory: '256MiB', timeoutSeconds: 30 },
+  event => syncProfile({ db, uid: event.params.userId })
+);
 
 // Devices signed in before a password change (or of a disabled account) stop receiving.
 // null = could not be read: nothing is then sent to this user (old-list tokens included).

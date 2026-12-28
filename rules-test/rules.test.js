@@ -289,3 +289,11 @@ test('voice calls: only the two of a chat, forward-only states, and no call past
   await no(setDoc(doc(a, 'calls/2'), call()));
   await no(setDoc(doc(b, 'calls/3'), call({ from: 'b', to: 'a', members: ['b', 'a'] })));
 });
+
+test('public cards: read one by id, never listed or written by a client', async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'profiles/a'), { uid: 'a', name: 'a' }));
+  await ok(getDoc(doc(x, 'profiles/a'))); await ok(getDoc(doc(a, 'profiles/a')));
+  await no(getDocs(collection(x, 'profiles'))); await no(getDocs(query(collection(x, 'profiles'), limit(1))));
+  await no(setDoc(doc(a, 'profiles/a'), { uid: 'a', name: 'z' })); await no(deleteDoc(doc(a, 'profiles/a')));
+  await no(getDoc(doc(anon, 'profiles/a'))); await no(getDoc(doc(as('a', { email_verified: false }).firestore(), 'profiles/a')));
+});
