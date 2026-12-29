@@ -20,7 +20,7 @@
 | `fcmTokenOwners/{sha256}` | deviceId, uid |
 | `fcmRate/{uid}` | في الساعة: 30 طلباً تغيّر السجل، و300 طلب موقّع إجمالاً |
 
-`functions/device-auth.js` للتوقيع، و`functions/registry.js` للملكية. ترتيب حقول التوقيع في `index.html` يجب أن يطابق `device-auth.js`.
+`functions/device-auth.js` للتوقيع، و`functions/registry.js` للملكية. ترتيب حقول التوقيع في `app.js` يجب أن يطابق `device-auth.js`.
 
 ## الخادم
 - `notifyNewMessage`: إشعار عند كل رسالة.
@@ -30,3 +30,6 @@
 وحدات ES عادية بلا إطار ولا خطوة بناء: `src/{services,auth,chat,messages,storage,notifications,ui,utils}`، تُنقل وحدة وحدة مع تشغيل `tests/ui` بعد كل نقلة. تطبيق الأندرويد لا يتأثر.
 
 المجموعات لاحقًا: `conversations` بمعرّف عشوائي و`type` و`roles`، وتبقى المحادثات الثنائية بشكلها. قواعد Storage تعتمد على `a_b` فتحتاج مسارًا منفصلًا للمجموعات.
+
+## ملفات الواجهة
+`index.html` (الصفحة)، `styles.css` (التنسيق)، `app.js` (الكود). عند تعديل أي منهما يتغيّر رقم `?v=` في `index.html`، و`tests/assets.test.js` يقول الرقم الصحيح.
