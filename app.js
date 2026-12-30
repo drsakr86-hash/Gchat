@@ -6,9 +6,10 @@ import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gs
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
 
 
-import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=f5af8c01";
-import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=a6e39347";
-import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=df9f41c2";
+import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=25033e97";
+import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=1172d003";
+import { initPresence, startPresence, stopPresence, goOffline, watchPeer, unwatchPeer, refreshPeer } from "./presence.js?v=3d1601e6";
+import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=b30c5732";
 window.setLang=l=>{
   localStorage.setItem('gchat-lang',l);
   if(!me)return location.reload();
@@ -69,6 +70,7 @@ const COLORS=["#6c63ff","#ff6584","#fc8181","#f59e0b","#3b82f6","#ec4899","#10b9
 const gc=uid=>COLORS[uid.charCodeAt(0)%COLORS.length];
 const gl=name=>name?name.charAt(0).toUpperCase():"؟";
 const gid=(a,b)=>[a,b].sort().join("_");
+initPresence({db,blocked:u=>PEOPLE_BLOCKED().includes(u),when:d=>lastSeenLabel(d)});
 const isGroupId=cid=>String(cid).startsWith('g-');
 const users={};   // ملفات الأعضاء المقروءة
 async function userOf(uid){
@@ -272,7 +274,7 @@ window.doChangePwd=async()=>{
   }
 };
 
-window.doLogout=async()=>{leaveCall();await Promise.race([removePush(),new Promise(r=>setTimeout(r,4000))]);await signOut(auth);};
+window.doLogout=async()=>{leaveCall();await Promise.race([goOffline(),new Promise(r=>setTimeout(r,2000))]);await Promise.race([removePush(),new Promise(r=>setTimeout(r,4000))]);await signOut(auth);};
 
 // يصلّح ملف المستخدم لو ناقص أو البريد متسجل بحروف كبيرة (البحث بالبريد بيكون بحروف صغيرة)
 async function healProfile(user){
@@ -287,7 +289,7 @@ function showMyAvatar(profile){
 }
 
 function stopSession(){
-  leaveCall();stopListening();
+  leaveCall();stopListening();stopPresence();
   if(cvUnsub){cvUnsub();cvUnsub=null;}
   if(notifUnsub){notifUnsub();notifUnsub=null;}
   if(chatId)closeChat();
@@ -466,7 +468,7 @@ function chatGone(cid){
 window.openChat=async(cid,oid)=>{
   const seq=++openSeq,group=isGroupId(cid);
   if(cid!==chatId)resetComposer();
-  stopChatListeners();
+  stopChatListeners();unwatchPeer();
   chatId=cid;otherUser=null;window._msgs={};chatData={};
   // ما نسيبش إعدادات المحادثة اللي قبلها لحد ما الجديدة تتحمل
   const known=allCvs.find(c=>c.id===cid);
@@ -492,7 +494,8 @@ window.openChat=async(cid,oid)=>{
       if(item){item.ou=fresh;renderCvs(allCvs);}
     }}catch(e){}
     if(seq!==openSeq)return;
-    otherUser=other;setHeader(other.name,other.username?'\u2066@'+other.username+'\u2069':other.about||'',gc(oid),gl(other.name),other.photo);
+    otherUser=other;const sub=other.username?'\u2066@'+other.username+'\u2069':other.about||'';
+    setHeader(other.name,sub,gc(oid),gl(other.name),other.photo);watchPeer(oid,sub);
   }
   applyBlocked();
   document.getElementById('call-btn').style.display=group?'none':'';
@@ -1058,6 +1061,7 @@ function loadSettings(){
   setUnsub=onSnapshot(doc(db,'settings',me.uid),snap=>{
     const wasHidden=mySet.hideRead;
     mySet=snap.data()||{};
+    startPresence(me.uid,mySet.hidePresence);
     renderCvs(allCvs);applyBlocked();
     if(chatId){showMsgs();if(wasHidden&&!mySet.hideRead)markRead();}
     // السيرفر بيكتب الإشعار بلغتك
@@ -1080,13 +1084,14 @@ window.toggleBlock=async()=>{
     if(!await ask(tr('حظر الشخص ده؟'),tr('مش هيقدر يبعتلك رسائل في المحادثة الخاصة. المجموعات المشتركة مش بتتأثر.'),[{label:tr('حظر'),value:'yes',danger:true}]))return;
     await saveSettings({blocked:[...list,uid]});
   }else await saveSettings({blocked:list.filter(u=>u!==uid)});
-  applyBlocked();
+  applyBlocked();refreshPeer();
 };
 window.openSettings=async()=>{
   document.getElementById('user-menu').classList.remove('open');
   const q=mySet.quiet||{};
   document.getElementById('set-lang').value=LANG;
   document.getElementById('set-hide').checked=!!mySet.hideRead;
+  document.getElementById('set-presence').checked=!!mySet.hidePresence;
   document.getElementById('set-quiet').checked=!!q.on;
   document.getElementById('set-from').value=q.from||'23:00';
   document.getElementById('set-to').value=q.to||'07:00';
@@ -1102,7 +1107,7 @@ document.getElementById('set-blocked').addEventListener('click',async e=>{
   const el=e.target.closest('[data-unblock]');
   if(!el)return;
   await saveSettings({blocked:PEOPLE_BLOCKED().filter(u=>u!==el.dataset.unblock)});
-  renderBlocked();applyBlocked();
+  renderBlocked();applyBlocked();refreshPeer();
 });
 window.saveQuiet=()=>saveSettings({quiet:{on:document.getElementById('set-quiet').checked,from:document.getElementById('set-from').value||'23:00',
   to:document.getElementById('set-to').value||'07:00',tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'Africa/Cairo'}});
@@ -1472,7 +1477,7 @@ window.addEventListener('popstate',()=>closeChat());
 function closeChat(){
   openSeq++;
   resetComposer();
-  stopChatListeners();
+  stopChatListeners();unwatchPeer();
   otherUser=null;chatData={};
   document.getElementById('sidebar').classList.remove('hidden');
   document.getElementById('chat-area').classList.remove('show');
@@ -1640,6 +1645,7 @@ function dayLabel(date){
   return date.toLocaleDateString(LOCALE,{day:'numeric',month:'long',year:'numeric'});
 }
 function fmtClock(date){return date.toLocaleTimeString(LOCALE,{hour:'numeric',minute:'2-digit'});}
+function lastSeenLabel(date){const n=daysAgo(date);return n<=0?fmtClock(date):dayLabel(date)+' '+fmtClock(date);}
 function fmt(date){return daysAgo(date)<=0?fmtClock(date):dayLabel(date);}
 function tick(st){
   const label={pending:tr('جاري الإرسال'),sent:tr('اترسلت'),delivered:tr('وصلت'),read:tr('اتقرت')}[st];

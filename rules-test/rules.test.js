@@ -304,3 +304,17 @@ test('an account record is private: not readable or searchable by anyone else', 
   await no(getDocs(query(collection(x, 'users'), limit(1))));
   await no(getDocs(query(collection(a, 'users'), where('email', '==', 'a@t'), limit(1))));
 });
+
+test('online status: written by its owner, read only by a chat partner who is not blocked', async () => {
+  const on = { online: true, at: serverTimestamp() };
+  await ok(setDoc(doc(a, 'presence/a'), on)); await ok(setDoc(doc(a, 'presence/a'), { online: false, at: serverTimestamp() }));
+  await ok(getDoc(doc(a, 'presence/a'))); await ok(getDoc(doc(b, 'presence/a'))); await ok(getDoc(doc(a, 'presence/b')));
+  await no(getDoc(doc(x, 'presence/a'))); await no(getDoc(doc(anon, 'presence/a'))); await no(getDocs(collection(b, 'presence')));
+  await no(setDoc(doc(b, 'presence/a'), on)); await no(deleteDoc(doc(b, 'presence/a')));
+  await no(setDoc(doc(a, 'presence/a'), { online: true, at: Timestamp.fromMillis(1) }));
+  await no(setDoc(doc(a, 'presence/a'), { ...on, where: 'x' }));
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'settings/a'), { blocked: ['b'] }));
+  await no(getDoc(doc(b, 'presence/a')));
+  await ok(setDoc(doc(a, 'settings/a'), { hidePresence: true })); await no(setDoc(doc(a, 'settings/a'), { hidePresence: 'yes' }));
+  await ok(deleteDoc(doc(a, 'presence/a')));
+});

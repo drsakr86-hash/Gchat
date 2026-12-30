@@ -49,6 +49,23 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // "Online now / last seen". Only the person writes it; only someone who has a private chat
+    // with them can read it, and not if they are blocked.
+    match /presence/{userId} {
+      function pair() { return uid() < userId ? uid() + '_' + userId : userId + '_' + uid(); }
+      function blockedMe() {
+        return exists(/databases/$(database)/documents/settings/$(userId))
+          && uid() in get(/databases/$(database)/documents/settings/$(userId)).data.get('blocked', []);
+      }
+      allow get: if verified() && (uid() == userId
+        || (exists(/databases/$(database)/documents/conversations/$(pair())) && !blockedMe()));
+      allow list: if false;
+      allow create, update: if verified() && uid() == userId
+        && request.resource.data.keys().hasOnly(['online', 'at'])
+        && request.resource.data.online is bool && request.resource.data.at == request.time;
+      allow delete: if signedIn() && uid() == userId;
+    }
+
     // One document per username, so two people cannot take the same one.
     // It can be looked up by exact name but never listed.
     match /usernames/{handle} {
@@ -66,11 +83,12 @@ service cloud.firestore {
     match /settings/{userId} {
       allow read: if signedIn() && uid() == userId;
       allow create, update: if verified() && uid() == userId
-        && request.resource.data.keys().hasOnly(['blocked', 'muted', 'quiet', 'hideRead', 'lang'])
+        && request.resource.data.keys().hasOnly(['blocked', 'muted', 'quiet', 'hideRead', 'lang', 'hidePresence'])
         && request.resource.data.get('blocked', []) is list && request.resource.data.get('blocked', []).size() <= 500
         && request.resource.data.get('muted', {}) is map
         && request.resource.data.get('quiet', {}) is map
         && request.resource.data.get('hideRead', false) is bool
+        && request.resource.data.get('hidePresence', false) is bool
         && request.resource.data.get('lang', 'ar') in ['ar', 'en'];
     }
 

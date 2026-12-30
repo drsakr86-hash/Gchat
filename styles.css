@@ -424,3 +424,7 @@ body.en .back-btn{transform:scaleX(-1)}
 #my-av-l:has(img){width:100%;height:100%}
 #my-av-l img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 @media(max-width:640px){body.en .sidebar{border:none}body.en .sidebar.hidden{transform:translateX(-100%)}}
+.ch-st.online{color:#25d366}
+.ch-dot{display:none}
+.ch-dot.on{display:block}
+.ci-dot{display:none}

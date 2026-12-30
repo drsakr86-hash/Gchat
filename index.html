@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json"/>
 <title>Gchat</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="styles.css?v=a058d946">
+<link rel="stylesheet" href="styles.css?v=efec1033">
 </head>
 <body>
 
@@ -99,7 +99,7 @@
       <div id="active-chat" style="display:none;flex-direction:column;flex:1;min-height:0;height:100%">
         <div class="chat-hdr">
           <button class="back-btn" onclick="goBack()" aria-label="رجوع">→</button>
-          <div class="ch-av" id="ch-av"><span id="ch-av-l"></span><div class="ch-dot"></div></div>
+          <div class="ch-av" id="ch-av"><span id="ch-av-l"></span><div class="ch-dot" id="ch-dot"></div></div>
           <div class="ch-txt"><div class="ch-nm" id="ch-nm"></div><div class="ch-st" id="ch-st"></div></div>
           <button class="inp-btn" onclick="openSearch()" title="بحث في المحادثة" style="width:32px;height:32px;font-size:14px" id="search-btn">🔍</button>
           <button class="inp-btn" onclick="startCall()" title="مكالمة صوتية" style="width:32px;height:32px;font-size:14px;display:none" id="call-btn">📞</button>
@@ -242,6 +242,7 @@
     <label class="set-row"><span>اللغة</span><select id="set-lang" onchange="setLang(this.value)"><option value="ar">العربية</option><option value="en">English</option></select></label>
     <label class="set-row"><span>إخفاء «تمت القراءة»</span><input type="checkbox" id="set-hide" onchange="saveSettings({hideRead:this.checked})"/></label>
     <p>لما تخفيها، مش هتشوف انت كمان مين قرا رسائلك.</p>
+    <label class="set-row"><span>إخفاء «متصل الآن وآخر ظهور»</span><input type="checkbox" id="set-presence" onchange="saveSettings({hidePresence:this.checked})"/></label>
     <label class="set-row"><span>ساعات الهدوء</span><input type="checkbox" id="set-quiet" onchange="saveQuiet()"/></label>
     <div class="set-row"><span>من</span><input type="time" id="set-from" value="23:00" onchange="saveQuiet()"/><span>إلى</span><input type="time" id="set-to" value="07:00" onchange="saveQuiet()"/></div>
     <p>مفيش إشعارات في الوقت ده، والرسائل بتوصل عادي.</p>
@@ -341,6 +342,6 @@
   <button class="rp-btn" onclick="pickReact('🔥')">🔥</button>
 </div>
 
-<script type="module" src="app.js?v=56f9dfdd"></script>
+<script type="module" src="app.js?v=fc75592a"></script>
 </body>
 </html>
