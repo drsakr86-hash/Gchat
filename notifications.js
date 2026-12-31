@@ -1,7 +1,7 @@
 import { doc, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
-import { tr } from "./i18n.js?v=248676c8";
+import { tr } from "./i18n.js?v=18c0c24f";
 
 // اللي الملف محتاجه من app.js؛ بيتحدد مرة واحدة في initNotifications
 let fbApp,FC,db,functions,getMe,openChat,isGroupId,gid;

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json"/>
 <title>Gchat</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="styles.css?v=00d8a065">
+<link rel="stylesheet" href="styles.css?v=20667c52">
 </head>
 <body>
 
@@ -38,6 +38,7 @@
       <div class="field"><label>البريد الإلكتروني</label><input type="email" id="r-email" placeholder="example@email.com"/></div>
       <div class="field"><label>كلمة المرور</label><input type="password" id="r-pass" placeholder="••••••••"/></div>
       <button class="auth-btn" onclick="doRegister()">إنشاء حساب</button>
+      <p class="agree"><span>بإنشاء الحساب انت موافق على</span> <a href="privacy.html" style="color:var(--accent2)">سياسة الخصوصية</a></p>
     </div>
   </div>
 </div>
@@ -146,6 +147,7 @@
         </div>
         <div class="emj-panel" id="emj-panel"></div>
         <div class="blocked-bar"><span>انت حاظر الشخص ده</span><button class="wide-btn" style="width:auto;margin:0" onclick="toggleBlock()">إلغاء الحظر</button></div>
+        <div class="closed-bar">الحساب ده اتحذف</div>
         <div class="inp-area">
           <input type="file" id="fi" accept="image/*" multiple style="display:none" onchange="handleImg(this)"/>
           <input type="file" id="fa" accept="*/*" style="display:none" onchange="handleFile(this)"/>
@@ -250,7 +252,44 @@
     <div class="set-row"><span>من</span><input type="time" id="set-from" value="23:00" onchange="saveQuiet()"/><span>إلى</span><input type="time" id="set-to" value="07:00" onchange="saveQuiet()"/></div>
     <p>مفيش إشعارات في الوقت ده، والرسائل بتوصل عادي.</p>
     <div id="set-blocked"></div>
+    <p><a href="privacy.html" style="color:var(--accent2)">سياسة الخصوصية</a></p>
+    <button class="wide-btn danger" onclick="openDeleteAccount()">🗑️ حذف حسابي</button>
     <div class="modal-btns"><button class="m-cancel" onclick="closeModal('set-modal')">إغلاق</button></div>
+  </div>
+</div>
+
+<!-- MODAL delete my account -->
+<div class="modal-ov" id="del-modal">
+  <div class="modal">
+    <h3>🗑️ حذف حسابي</h3>
+    <p>هيتمسح حسابك وبياناتك وكل الرسائل والملفات اللي انت بعتها، ومفيش استرجاع. رسائل الناس التانية هتفضل عندهم.</p>
+    <div id="del-err" class="m-err"></div>
+    <input type="password" id="del-pass" placeholder="كلمة المرور" autocomplete="current-password"/>
+    <div class="modal-btns">
+      <button class="m-cancel" onclick="closeModal('del-modal')">إلغاء</button>
+      <button class="m-ok" id="del-ok" onclick="doDeleteAccount()">حذف نهائي</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL report -->
+<div class="modal-ov" id="rep-modal">
+  <div class="modal">
+    <h3>🚩 إبلاغ</h3>
+    <p>البلاغ بيروح لإدارة التطبيق، ولو على رسالة بيتبعت معاه نسخة منها.</p>
+    <div id="rep-err" class="m-err"></div>
+    <label class="set-row"><span>السبب</span><select id="rep-reason">
+      <option value="harassment">مضايقة أو تهديد</option>
+      <option value="abuse">محتوى غير لائق</option>
+      <option value="spam">احتيال أو رسائل مزعجة</option>
+      <option value="impersonation">انتحال شخصية</option>
+      <option value="other">سبب تاني</option>
+    </select></label>
+    <input type="text" id="rep-note" maxlength="500" placeholder="تفاصيل (اختياري)" dir="auto"/>
+    <div class="modal-btns">
+      <button class="m-cancel" onclick="closeModal('rep-modal')">إلغاء</button>
+      <button class="m-ok" id="rep-ok" onclick="sendReport()">إرسال البلاغ</button>
+    </div>
   </div>
 </div>
 
@@ -332,6 +371,7 @@
   <div class="ctx-item live-only" id="ctx-edit" onclick="ctxEdit()">✏️ تعديل</div>
   <div class="ctx-item live-only" id="ctx-fwd" onclick="ctxForward()">↪️ إعادة توجيه</div>
   <div class="ctx-item live-only" onclick="ctxPin()">📌 تثبيت</div>
+  <div class="ctx-item" id="ctx-report" onclick="ctxReport()">🚩 إبلاغ</div>
   <div class="ctx-item danger" onclick="ctxDelete()">🗑️ حذف</div>
 </div>
 
@@ -345,6 +385,6 @@
   <button class="rp-btn" onclick="pickReact('🔥')">🔥</button>
 </div>
 
-<script type="module" src="app.js?v=280dc61a"></script>
+<script type="module" src="app.js?v=7e28835c"></script>
 </body>
 </html>

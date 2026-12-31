@@ -13,7 +13,7 @@ def route(r):
         return r.fulfill(body=(HERE / 'fake-firebase.js').read_text(), content_type='text/javascript', headers={'Access-Control-Allow-Origin': '*'})
     if url.split('?')[0] == ORIGIN + '/':
         return r.fulfill(body=(ROOT / 'index.html').read_text(), content_type='text/html; charset=utf-8')
-    for name, kind in (('app.js', 'text/javascript'), ('i18n.js', 'text/javascript'), ('notifications.js', 'text/javascript'), ('calls.js', 'text/javascript'), ('presence.js', 'text/javascript'), ('styles.css', 'text/css')):
+    for name, kind in (('app.js', 'text/javascript'), ('i18n.js', 'text/javascript'), ('notifications.js', 'text/javascript'), ('calls.js', 'text/javascript'), ('presence.js', 'text/javascript'), ('account.js', 'text/javascript'), ('styles.css', 'text/css')):
         if url.split('?')[0] == f'{ORIGIN}/{name}':
             return r.fulfill(body=(ROOT / name).read_text(), content_type=f'{kind}; charset=utf-8')
     return r.fulfill(status=404, body='')

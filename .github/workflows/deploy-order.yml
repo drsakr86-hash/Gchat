@@ -12,7 +12,7 @@ name: Functions must be live before the client
 on:
   pull_request:
     branches: [main]
-    paths: ['index.html', 'app.js', 'i18n.js', 'notifications.js', 'calls.js', 'presence.js', 'firebase-messaging-sw.js', '.github/workflows/deploy-order.yml']
+    paths: ['index.html', 'app.js', 'i18n.js', 'notifications.js', 'calls.js', 'presence.js', 'account.js', 'firebase-messaging-sw.js', '.github/workflows/deploy-order.yml']
 permissions: {}
 jobs:
   check:

@@ -93,6 +93,9 @@ service cloud.firestore {
         && request.resource.data.get('lang', 'ar') in ['ar', 'en'];
     }
 
+    // Reports of people and messages: written by the server, read in the Firebase console only.
+    match /reports/{reportId} { allow read, write: if false; }
+
     // Notification registry: written and read only by Cloud Functions (which bypass these rules).
     match /privateUserData/{userId} {
       allow read, write: if false;
@@ -120,6 +123,8 @@ service cloud.firestore {
         && request.resource.data.chatId == (uid() < request.resource.data.to
              ? uid() + '_' + request.resource.data.to : request.resource.data.to + '_' + uid())
         && exists(/databases/$(database)/documents/conversations/$(request.resource.data.chatId))
+        // Not to someone who deleted their account.
+        && get(/databases/$(database)/documents/conversations/$(request.resource.data.chatId)).data.get('closed', false) == false
         && request.resource.data.status == 'ringing' && request.resource.data.createdAt == request.time
         && request.resource.data.offer is string && request.resource.data.offer.size() <= 20000
         && !blocks(request.resource.data.to, uid()) && !blocks(uid(), request.resource.data.to);
@@ -269,6 +274,7 @@ service cloud.firestore {
         allow read: if isMember() && sinceJoin();
         allow create: if isMember()
           && get(/databases/$(database)/documents/conversations/$(chatId)).data.get('deleting', false) == false
+          && get(/databases/$(database)/documents/conversations/$(chatId)).data.get('closed', false) == false
           && !blockedByPeer()
           && request.resource.data.senderId == uid()
           && request.resource.data.time == request.time

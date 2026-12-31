@@ -1,6 +1,6 @@
 import { collection, doc, setDoc, updateDoc, addDoc, onSnapshot, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
-import { tr } from "./i18n.js?v=248676c8";
+import { tr } from "./i18n.js?v=18c0c24f";
 
 // اللي الملف محتاجه من app.js؛ بيتحدد مرة واحدة في initCalls
 let db,functions,getMe,getChatId,getPeer,getRecorder,getVoiceSecs,audioCtx,showNotif,avatar,gl,userOf,fmtSecs,PEOPLE_BLOCKED,isMuted;

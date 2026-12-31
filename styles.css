@@ -399,6 +399,10 @@ body.light-mode .emj-panel{background:#fff}
 .blocked-bar{display:none;justify-content:center;align-items:center;gap:8px;padding:12px;font-size:13px;color:var(--muted);background:var(--sidebar)}
 #active-chat.blocked .blocked-bar{display:flex}
 #active-chat.blocked .inp-area{display:none}
+.closed-bar{display:none;justify-content:center;padding:12px;font-size:13px;color:var(--muted);background:var(--sidebar)}
+#active-chat.closed .closed-bar{display:flex}
+#active-chat.closed .inp-area,#active-chat.closed #call-btn,#active-chat.closed #video-btn{display:none!important}
+.agree{font-size:11px;color:var(--muted);text-align:center;margin-top:8px}
 .fwd-tag,.edited{font-size:10px;opacity:.7;font-style:italic}
 .pf-av{width:88px;height:88px;border-radius:50%;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;background:rgba(229,62,62,.18);color:var(--accent);cursor:pointer}
 .set-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;margin:10px 0;color:var(--text)}

@@ -6,10 +6,11 @@ import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gs
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
 
 
-import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=14cda788";
-import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=6995ade5";
-import { initPresence, startPresence, stopPresence, goOffline, watchPeer, unwatchPeer, refreshPeer } from "./presence.js?v=d6415d7a";
-import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=248676c8";
+import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=068c9852";
+import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=b831d79d";
+import { initPresence, startPresence, stopPresence, goOffline, watchPeer, unwatchPeer, refreshPeer } from "./presence.js?v=2dc8be11";
+import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=18c0c24f";
+import { initAccount, openReport } from "./account.js?v=57d7c87f";
 window.setLang=l=>{
   localStorage.setItem('gchat-lang',l);
   if(!me)return location.reload();
@@ -70,11 +71,15 @@ const COLORS=["#6c63ff","#ff6584","#fc8181","#f59e0b","#3b82f6","#ec4899","#10b9
 const gc=uid=>COLORS[uid.charCodeAt(0)%COLORS.length];
 const gl=name=>name?name.charAt(0).toUpperCase():"؟";
 const gid=(a,b)=>[a,b].sort().join("_");
+initAccount({functions,auth,getMe:()=>me,showNotif:(m,t)=>showNotif(m,t),
+  // قبل مسح الحساب: نقفل كل حاجة بتكتب من الجهاز ده
+  quiet:async()=>{await Promise.race([removePush(),new Promise(r=>setTimeout(r,4000))]);stopSession();}});
 initPresence({db,blocked:u=>PEOPLE_BLOCKED().includes(u),when:d=>lastSeenLabel(d)});
 const isGroupId=cid=>String(cid).startsWith('g-');
 const users={};   // ملفات الأعضاء المقروءة
+const card=p=>p?.deleted?{...p,name:tr('حساب محذوف')}:p;
 async function userOf(uid){
-  if(!users[uid]){const u=await getDoc(doc(db,'profiles',uid));if(u.exists())users[uid]=u.data();}
+  if(!users[uid]){const u=await getDoc(doc(db,'profiles',uid));if(u.exists())users[uid]=card(u.data());}
   return users[uid];
 }
 const PEOPLE_BLOCKED=()=>mySet.blocked||[];
@@ -496,7 +501,7 @@ window.openChat=async(cid,oid)=>{
   if(group){await showGroupHeader(cid);if(seq!==openSeq)return;}
   else{
     // الصورة والنبذة ممكن يكونوا اتغيروا من آخر مرة
-    try{const fresh=(await getDoc(doc(db,'profiles',oid))).data();if(fresh){
+    try{const fresh=card((await getDoc(doc(db,'profiles',oid))).data());if(fresh){
       other=users[oid]=fresh;
       // صورة أو اسم اتغيروا يظهروا في القايمة كمان
       const item=allCvs.find(c=>c.id===cid);
@@ -523,6 +528,7 @@ window.openChat=async(cid,oid)=>{
     if(!next||!next.members.includes(me.uid)){chatGone(cid);return;}
     const changed=group&&(next.name!==chatData.name||next.members.join()!==chatData.members.join());
     chatData=next;
+    applyBlocked();
     if(changed)showGroupHeader(cid);
     disappearSecs=next.disappearAfter||0;updateDisappearBtn();
     pinnedMsgId=next.pinnedMsgId||null;pinnedMsgText=next.pinnedMsgText||'';renderPinned();
@@ -772,6 +778,8 @@ window.showCtx=(e,msgId)=>{
     if(!canEdit(m))document.getElementById('ctx-edit').style.display='none';
     if(m.disappearAt||m.type==='call')document.getElementById('ctx-fwd').style.display='none';
   }
+  // الإبلاغ عن رسالة حد تاني بس
+  document.getElementById('ctx-report').style.display=m&&!m.deleted&&m.type!=='call'&&m.senderId!==me.uid?'':'none';
   menu.classList.add('show');
 };
 window.touchCtx=(e,msgId)=>{
@@ -831,7 +839,7 @@ async function saveEdit(text){
 window.ctxForward=()=>{
   hideCtx();if(!ctxMsgData||ctxMsgData.disappearAt)return;
   fwdMsg={from:chatId,id:ctxMsgId,m:ctxMsgData};
-  const list=allCvs.filter(c=>c.id!==chatId&&!(!c.ou.group&&PEOPLE_BLOCKED().includes(c.ou.uid)));
+  const list=allCvs.filter(c=>c.id!==chatId&&!c.closed&&!(!c.ou.group&&PEOPLE_BLOCKED().includes(c.ou.uid)));
   document.getElementById('fwd-list').innerHTML=list.length
     ?list.map(c=>`<button class="wide-btn" data-fwd="${esc(c.id)}">${c.ou.group?'👥 ':''}${esc(c.ou.name)}</button>`).join('')
     :`<p>${tr('مفيش محادثات تانية')}</p>`;
@@ -917,6 +925,11 @@ window.ctxPin=async()=>{
   renderPinned();
 };
 
+window.ctxReport=()=>{
+  document.getElementById('ctx-menu').classList.remove('show');
+  if(ctxMsgId&&chatId)openReport({chatId,messageId:ctxMsgId});
+};
+
 window.ctxDelete=async()=>{
   document.getElementById('ctx-menu').classList.remove('show');
   if(!ctxMsgId||!chatId||!ctxMsgData)return;
@@ -977,6 +990,7 @@ window.openChatMenu=()=>{
   if(isMuted(chatId))html+=button(tr('🔔 إلغاء الكتم'),'unmute');
   else html+=button(tr('🔕 كتم 8 ساعات'),'mute8')+button(tr('🔕 كتم أسبوع'),'mute7d')+button(tr('🔕 كتم على طول'),'mutex');
   if(!group)html+=button(PEOPLE_BLOCKED().includes(otherUser.uid)?tr('إلغاء الحظر'):tr('⛔ حظر'),'block',!PEOPLE_BLOCKED().includes(otherUser.uid));
+  if(!group)html+=button(tr('🚩 إبلاغ'),'report');
   if(group){
     html+=chatData.members.map(u=>`<div class="row-item"><span>${esc(nameOf(u))}${u===chatData.admin?tr(' (المشرف)'):''}</span>${admin&&u!==me.uid?`<button data-cm="remove" data-id="${esc(u)}">${tr('إزالة')}</button>`:''}</div>`).join('');
     if(admin)html+=`<input type="email" id="cm-email" placeholder="${tr('بريد عضو جديد')}" style="margin-top:10px"/>${button(tr('+ إضافة عضو'),'add')}
@@ -1032,6 +1046,8 @@ document.getElementById('cm-body').addEventListener('click',async e=>{
       const muted={...mySet.muted};
       if(mutes[act])muted[cid]=Date.now()+mutes[act];else delete muted[cid];   // Firestore يرفض undefined
       await saveSettings({muted});
+    }else if(act==='report'){
+      closeModal('chat-modal');openReport({chatId:cid,about:otherUser.uid});
     }else if(act==='block'){
       closeModal('chat-modal');await toggleBlock();
     }else if(act==='mine'){
@@ -1092,6 +1108,8 @@ window.saveSettings=async change=>{
 function applyBlocked(){
   const on=!!otherUser&&!otherUser.group&&PEOPLE_BLOCKED().includes(otherUser.uid);
   document.getElementById('active-chat').classList.toggle('blocked',on);
+  // الطرف التاني مسح حسابه: مفيش كتابة ولا مكالمات
+  document.getElementById('active-chat').classList.toggle('closed',!!chatData.closed);
 }
 window.toggleBlock=async()=>{
   if(!otherUser||otherUser.group)return;

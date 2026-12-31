@@ -322,3 +322,14 @@ test('online status: written by its owner, read only by a chat partner who is no
   await ok(setDoc(doc(a, 'settings/a'), { hidePresence: true })); await no(setDoc(doc(a, 'settings/a'), { hidePresence: 'yes' }));
   await ok(deleteDoc(doc(a, 'presence/a')));
 });
+
+test('a chat whose other side deleted their account takes no new messages or calls', async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'conversations/a_b'), { closed: true }));
+  await no(addDoc(collection(b, M), msg('b')));
+  await no(setDoc(doc(b, 'calls/c9'), { chatId: 'a_b', from: 'b', to: 'a', members: ['b', 'a'], status: 'ringing', offer: 'o', createdAt: serverTimestamp() }));
+  await ok(getDocs(collection(b, M)));
+  await no(updateDoc(doc(b, 'conversations/a_b'), { closed: false }));
+});
+test('reports are for the server only', async () => {
+  await no(setDoc(doc(a, 'reports/r'), { from: 'a' })); await no(getDocs(collection(a, 'reports')));
+});

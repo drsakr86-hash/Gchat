@@ -2,7 +2,7 @@
 // presence/{uid} = {online, at}. بنجدد كل دقيقة والتطبيق قدامك؛ لو الموبايل قفل فجأة
 // ومالحقش يكتب "غير متصل"، الطرف التاني بيعتبره غير متصل بعد STALE.
 import { doc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-import { tr } from "./i18n.js?v=248676c8";
+import { tr } from "./i18n.js?v=18c0c24f";
 
 const BEAT=60000,STALE=150000;
 let env,uid=null,hidden=false,beatT=null,ownUnsub=null;

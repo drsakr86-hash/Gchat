@@ -21,6 +21,8 @@ import { iceServers } from './ice.js';
 import { callEvent, ringDevices } from './call-push.js';
 import { findProfile, syncProfile } from './profiles.js';
 import { outcomeOf, writeLog } from './call-log.js';
+import { deleteAccount } from './account.js';
+import { fileReport } from './report.js';
 
 initializeApp();
 const db = getFirestore();
@@ -39,6 +41,8 @@ const callLimit = createLimiter({ perKey: 20, total: 60 });
 const TURN_KEY_ID = defineSecret('TURN_KEY_ID');
 const TURN_KEY_API_TOKEN = defineSecret('TURN_KEY_API_TOKEN');
 const findLimit = createLimiter({ perKey: 10, total: 60 });
+const accountLimit = createLimiter({ perKey: 3, total: 10 });
+const reportLimit = createLimiter({ perKey: 5, total: 60 });
 const busy = () => new HttpsError('resource-exhausted', 'later');   // not logged: a flood must not fill the logs
 
 async function deviceCall(op, work) {
@@ -73,6 +77,35 @@ export const deleteConversation = onCall({ ...CALL, timeoutSeconds: 300 }, async
   } catch (e) {
     if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
     logger.error('delete failed', { code: e.code });   // no ids
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
+// «حذف حسابي». The password must have been typed in the last five minutes.
+export const removeAccount = onCall({ ...CALL, timeoutSeconds: 540 }, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (Date.now() / 1000 - req.auth.token.auth_time > 300) throw new HttpsError('failed-precondition', 'sign-in-again');
+  if (!accountLimit(req.auth.uid)) throw busy();
+  try {
+    const res = await deleteAccount({ db, bucket: getStorage().bucket(), auth: getAuth(), FieldValue, uid: req.auth.uid });
+    logger.info('account deleted');   // no id
+    return res;
+  } catch (e) {
+    logger.error('account delete failed', { code: e.code });
+    throw new HttpsError('internal', 'failed');
+  }
+});
+
+export const reportContent = onCall(CALL, async req => {
+  if (!req.auth || req.auth.token.email_verified !== true) throw new HttpsError('unauthenticated', 'sign-in');
+  if (!reportLimit(req.auth.uid)) throw busy();
+  try {
+    const res = await fileReport({ db, FieldValue, uid: req.auth.uid, data: req.data });
+    logger.warn('new report');   // the details are in the reports collection only
+    return res;
+  } catch (e) {
+    if (e instanceof Refused) throw new HttpsError(e.code, 'refused');
+    logger.error('report failed', { code: e.code });
     throw new HttpsError('internal', 'failed');
   }
 });

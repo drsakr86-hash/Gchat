@@ -17,7 +17,8 @@ export async function syncProfile({ db, uid }) {
   await db.runTransaction(async tx => {
     const user = await tx.get(db.doc(`users/${uid}`));
     const ref = db.doc(`profiles/${uid}`), old = await tx.get(ref);
-    if (!user.exists) { if (old.exists) tx.delete(ref); return; }
+    // A deleted account keeps a nameless card (account.js), so it is not removed here.
+    if (!user.exists) { if (old.exists && !old.data().deleted) tx.delete(ref); return; }
     const card = cardOf(uid, user.data());
     if (old.exists && same(old.data(), card)) return;
     tx.set(ref, card);

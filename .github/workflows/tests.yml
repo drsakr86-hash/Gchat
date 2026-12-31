@@ -24,3 +24,4 @@ jobs:
       - run: python tests/ui/test_social.py
       - run: python tests/ui/test_calls.py
       - run: python tests/ui/test_presence.py
+      - run: python tests/ui/test_account.py
