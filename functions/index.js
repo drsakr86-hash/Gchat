@@ -4,13 +4,14 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
-import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { recipients, deliver, silenced } from './notify.js';
 import { forwardCopy } from './forward.js';
 import { messageFiles } from './cleanup.js';
+import { removeUnsentFiles } from './unsend.js';
 import { deleteChat, Refused } from './delete-chat.js';
 import { createRegistry, sessionFrom } from './registry.js';
 import { BadRequest } from './device-auth.js';
@@ -159,6 +160,18 @@ export const notifyNewMessage = onDocumentCreated(
       });
       if (totals.sent || totals.failed || totals.errors.length) logger.info('notified', totals); // counts and error codes only
     }));
+  }
+);
+
+// «حذف عند الجميع» also removes the photo, voice note or file itself.
+export const removeUnsent = onDocumentUpdated(
+  { document: 'conversations/{chatId}/messages/{messageId}', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60 },
+  async event => {
+    const removed = await removeUnsentFiles({
+      db, bucket: getStorage().bucket(), chatId: event.params.chatId,
+      before: event.data?.before.data(), after: event.data?.after.data()
+    });
+    if (removed) logger.info('unsent', { removed });   // counts only
   }
 );
 

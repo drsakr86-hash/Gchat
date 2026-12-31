@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json"/>
 <title>Gchat</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="styles.css?v=7902941c">
+<link rel="stylesheet" href="styles.css?v=00d8a065">
 </head>
 <body>
 
@@ -44,12 +44,16 @@
 
 <!-- CALL -->
 <div class="call-ov" id="call-ov" role="dialog" aria-modal="true">
+  <video id="call-remote" autoplay playsinline muted></video>
+  <video id="call-local" autoplay playsinline muted></video>
   <div class="call-av" id="call-av"></div>
   <div class="call-nm" id="call-nm" dir="auto"></div>
   <div class="call-st" id="call-st" aria-live="polite"></div>
   <div class="call-btns">
     <button id="call-mute" onclick="toggleCallMute()">🎙️<span>كتم</span></button>
     <button id="call-spk" onclick="toggleSpeaker()" style="display:none">🔊<span>سبيكر</span></button>
+    <button id="call-cam" onclick="toggleCallCam()" style="display:none">📷<span>الكاميرا</span></button>
+    <button id="call-flip" onclick="flipCallCam()" style="display:none">🔄<span>قلب</span></button>
     <button id="call-answer" class="yes" onclick="answerCall()">📞<span>رد</span></button>
     <button id="call-end" class="no" onclick="hangUp()">📵<span id="call-end-l">إنهاء</span></button>
     <button id="call-voice" onclick="voiceAfterCall()" style="display:none">🎤<span id="call-voice-l">رسالة صوتية</span></button>
@@ -103,6 +107,7 @@
           <div class="ch-txt"><div class="ch-nm" id="ch-nm"></div><div class="ch-st" id="ch-st"></div></div>
           <button class="inp-btn" onclick="openSearch()" title="بحث في المحادثة" style="width:32px;height:32px;font-size:14px" id="search-btn">🔍</button>
           <button class="inp-btn" onclick="startCall()" title="مكالمة صوتية" style="width:32px;height:32px;font-size:14px;display:none" id="call-btn">📞</button>
+          <button class="inp-btn" onclick="startCall(true)" title="مكالمة فيديو" style="width:32px;height:32px;font-size:14px;display:none" id="video-btn">📹</button>
           <button class="inp-btn" onclick="openChatMenu()" title="خيارات المحادثة" style="width:32px;height:32px;font-size:18px" id="chat-menu-btn">⋮</button>
         </div>
         <div class="srch-bar" id="srch-bar">
@@ -136,13 +141,13 @@
         <!-- Image preview -->
         <div class="img-prev-wrap" id="img-prev-wrap">
           <img class="img-prev" id="img-prev" src=""/>
-          <div style="flex:1;font-size:12px;color:var(--muted)">صورة جاهزة</div>
+          <div style="flex:1;font-size:12px;color:var(--muted)" id="img-prev-txt">صورة جاهزة</div>
           <button class="img-cancel" onclick="cancelImg()">✕</button>
         </div>
         <div class="emj-panel" id="emj-panel"></div>
         <div class="blocked-bar"><span>انت حاظر الشخص ده</span><button class="wide-btn" style="width:auto;margin:0" onclick="toggleBlock()">إلغاء الحظر</button></div>
         <div class="inp-area">
-          <input type="file" id="fi" accept="image/*" style="display:none" onchange="handleImg(this)"/>
+          <input type="file" id="fi" accept="image/*" multiple style="display:none" onchange="handleImg(this)"/>
           <input type="file" id="fa" accept="*/*" style="display:none" onchange="handleFile(this)"/>
           <!-- Voice recording UI -->
           <div class="voice-recording" id="voice-rec" style="padding:6px 0">
@@ -340,6 +345,6 @@
   <button class="rp-btn" onclick="pickReact('🔥')">🔥</button>
 </div>
 
-<script type="module" src="app.js?v=f10ff1b9"></script>
+<script type="module" src="app.js?v=280dc61a"></script>
 </body>
 </html>

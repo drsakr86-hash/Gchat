@@ -48,3 +48,10 @@ test('nothing is written for a chat that is gone or not theirs', async () => {
   const docs = { 'conversations/a_b': { members: ['a', 'c'] } };
   assert.equal(await writeLog({ ...fake(docs), callId: 'z', call, outcome: 'missed' }), false);
 });
+
+test('a video call is logged as video', async () => {
+  const docs = chat(), f = fake(docs);
+  await writeLog({ ...f, callId: 'v', call: { ...call, video: true }, outcome: 'answered', seconds: 5 });
+  assert.equal(docs['conversations/a_b/messages/call_v'].video, true);
+  assert.equal(docs['conversations/a_b'].lastMsg, '📹 مكالمة فيديو');
+});

@@ -205,6 +205,8 @@ test('settings are private to their owner and typed', async () => {
   await ok(setDoc(doc(a, 'settings/a'), { blocked: ['x'], muted: { a_b: 1 }, quiet: { on: true }, hideRead: true, lang: 'en' }));
   await ok(getDoc(doc(a, 'settings/a'))); await no(getDoc(doc(b, 'settings/a'))); await no(setDoc(doc(b, 'settings/a'), { blocked: [] }));
   await no(setDoc(doc(a, 'settings/a'), { lang: 'xx' })); await no(setDoc(doc(a, 'settings/a'), { admin: true }));
+  await ok(setDoc(doc(a, 'settings/a'), { pinned: ['a_b'] }));
+  await no(setDoc(doc(a, 'settings/a'), { pinned: 'a_b' })); await no(setDoc(doc(a, 'settings/a'), { pinned: ['1', '2', '3', '4', '5', '6'] }));
 });
 test('a blocked person cannot send, edit, react, type or touch the chat; unblocking restores it', async () => {
   await env.withSecurityRulesDisabled(async c => {
@@ -268,6 +270,8 @@ test('voice calls: only the two of a chat, forward-only states, and no call past
   await no(setDoc(doc(b, 'calls/1'), call()));                                   // in somebody else's name
   await no(setDoc(doc(a, 'calls/1'), call({ to: 'x', members: ['a', 'x'], chatId: 'a_x' })));   // no chat with x yet
   await no(setDoc(doc(a, 'calls/1'), call({ status: 'active' })));
+  await no(setDoc(doc(a, 'calls/2'), call({ video: 'yes' })));
+  await ok(setDoc(doc(a, 'calls/2'), call({ video: true })));
   await ok(setDoc(doc(a, 'calls/1'), call()));
   await ok(getDocs(query(collection(b, 'calls'), where('to', '==', 'b'), where('status', '==', 'ringing'))));
   await no(getDocs(query(collection(x, 'calls'), where('to', '==', 'b'), where('status', '==', 'ringing'))));

@@ -24,7 +24,7 @@ def main():
                                     '--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'])
         pages, errors, outbox = {}, [], []
         def start(uid, other):
-            ctx = b.new_context(viewport={'width': 390, 'height': 780}, permissions=['microphone'])
+            ctx = b.new_context(viewport={'width': 390, 'height': 780}, permissions=['microphone', 'camera'])
             page = ctx.new_page(); pages[uid] = page
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.route('**/*', route)
@@ -125,6 +125,38 @@ def main():
         press('someOtherCall123'); pump(lambda: False, 1)
         check('an answer for another call does not answer this one', c.is_visible('#call-answer'))
         c.click('#call-end'); pump(lambda: not shown(a) and not shown(c))
+
+        def seen(page): return page.evaluate("""async () => { const pc = window.__pcs.at(-1); let n = 0;
+            (await pc.getStats()).forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'video') n += r.framesDecoded || 0; }); return n; }""")
+        if a.is_visible('#call-close'): a.click('#call-close')
+        both = lambda: all(x.evaluate("window.__pcs.at(-1)?.connectionState") == 'connected' for x in (a, c))
+        a.click('#video-btn')
+        check('a video call rings as video', pump(lambda: shown(c) and c.is_visible('#call-answer')) and 'فيديو' in status(c))
+        c.click('#call-answer')
+        check('video call connects', pump(both))
+        pump(lambda: False, 2)
+        check('pictures really arrive on both sides', seen(a) > 5 and seen(c) > 5)
+        check('both pictures and camera buttons are shown', all(x.is_visible(i) for x in (a, c) for i in ('#call-remote', '#call-local', '#call-cam', '#call-flip')))
+        shot(a, 'call-video')
+        track = "window.__pcs.at(-1).getSenders().find(s => s.track?.kind === 'video').track"
+        a.click('#call-cam'); off = a.evaluate(track + '.enabled')
+        a.click('#call-cam')
+        check('the camera can be turned off and on', off is False and a.evaluate(track + '.enabled') is True)
+        old = a.evaluate(track + '.id'); a.click('#call-flip')
+        check('flipping replaces the camera track', pump(lambda: a.evaluate(track + '.id') != old))
+        before = seen(c); pump(lambda: False, 2)
+        check('the picture keeps arriving after the flip', seen(c) > before + 5)
+        a.evaluate("window.__tracks = window.__pcs.at(-1).getSenders().map(s => s.track)")
+        c.click('#call-end')
+        check('hanging up releases camera and microphone', pump(lambda: not shown(a) and not shown(c))
+              and a.evaluate("__tracks.every(t => t.readyState === 'ended')"))
+        check('a voice call afterwards looks as before', dial() and not c.is_visible('#call-remote') and not c.is_visible('#call-cam'))
+        c.click('#call-end'); pump(lambda: a.is_visible('#call-voice')); a.click('#call-close')
+        a.evaluate("window.__spk = []; window.GchatApp = { calls: true, callAudio: on => __spk.push('call ' + on), speaker: on => __spk.push('speaker ' + on) }")
+        a.click('#video-btn'); pump(lambda: shown(c) and c.is_visible('#call-answer'))
+        check('in the app a video call uses the loudspeaker', a.evaluate('__spk') == ['call true', 'speaker true'])
+        c.click('#call-end'); pump(lambda: a.is_visible('#call-voice')); a.click('#call-close')
+        a.evaluate('delete window.GchatApp')
 
         a.evaluate("window.__fake.docs.set('settings/a', {blocked:['b']}); window.__fake.poke()")
         pump(lambda: False, 1)

@@ -63,7 +63,7 @@ def main():
         page.evaluate("cid => { const F = window.__fake; F.docs.set(`conversations/${cid}/messages/old`, {senderId: 'me', type: 'text', text: 'old one', time: F.T(1000), readBy: ['me']}); F.poke(); }", cid)
         members = doc('conversations/' + cid)['members']
         row.click(button='right')
-        check('the list offers both: for me only, or for both sides', page.locator('#ask-btns button').all_inner_texts() == ['حذف المحادثة عندي بس', '🗑️ حذف المحادثة عند الطرفين', 'إلغاء'])
+        check('the list offers both: for me only, or for both sides', page.locator('#ask-btns button').all_inner_texts() == ['📌 تثبيت المحادثة', 'حذف المحادثة عندي بس', '🗑️ حذف المحادثة عند الطرفين', 'إلغاء'])
         page.click('#ask-btns [data-v="mine"]'); page.click('#ask-btns [data-v="yes"]'); wait(500)
         listed = page.locator(f'.ci[data-cid="{cid}"]')
         check('for me only: it leaves my list', listed.count() == 0)

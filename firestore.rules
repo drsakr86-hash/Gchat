@@ -83,12 +83,13 @@ service cloud.firestore {
     match /settings/{userId} {
       allow read: if signedIn() && uid() == userId;
       allow create, update: if verified() && uid() == userId
-        && request.resource.data.keys().hasOnly(['blocked', 'muted', 'quiet', 'hideRead', 'lang', 'hidePresence'])
+        && request.resource.data.keys().hasOnly(['blocked', 'muted', 'quiet', 'hideRead', 'lang', 'hidePresence', 'pinned'])
         && request.resource.data.get('blocked', []) is list && request.resource.data.get('blocked', []).size() <= 500
         && request.resource.data.get('muted', {}) is map
         && request.resource.data.get('quiet', {}) is map
         && request.resource.data.get('hideRead', false) is bool
         && request.resource.data.get('hidePresence', false) is bool
+        && request.resource.data.get('pinned', []) is list && request.resource.data.get('pinned', []).size() <= 5
         && request.resource.data.get('lang', 'ar') in ['ar', 'en'];
     }
 
@@ -112,7 +113,8 @@ service cloud.firestore {
       allow read: if verified() && (resource.data.to == uid() || resource.data.from == uid());
       // The chat id is the two ids sorted, so an existing chat proves these two already talk.
       allow create: if verified()
-        && request.resource.data.keys().hasOnly(['chatId', 'from', 'to', 'members', 'status', 'offer', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['chatId', 'from', 'to', 'members', 'status', 'offer', 'createdAt', 'video'])
+        && request.resource.data.get('video', false) is bool
         && request.resource.data.from == uid() && request.resource.data.to != uid()
         && request.resource.data.members == [uid(), request.resource.data.to]
         && request.resource.data.chatId == (uid() < request.resource.data.to

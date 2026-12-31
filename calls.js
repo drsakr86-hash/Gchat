@@ -1,6 +1,6 @@
 import { collection, doc, setDoc, updateDoc, addDoc, onSnapshot, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
-import { tr } from "./i18n.js?v=b30c5732";
+import { tr } from "./i18n.js?v=248676c8";
 
 // اللي الملف محتاجه من app.js؛ بيتحدد مرة واحدة في initCalls
 let db,functions,getMe,getChatId,getPeer,getRecorder,getVoiceSecs,audioCtx,showNotif,avatar,gl,userOf,fmtSecs,PEOPLE_BLOCKED,isMuted;
@@ -12,7 +12,7 @@ export function initCalls(app){
     document.getElementById('call-spk').classList.toggle('on',spk);
   };
   window.closeAfterCall=()=>{if(recT)cancelVoice();endAfter();};
-  window.callAgain=()=>{if(recT)cancelVoice();const same=after?.cid===getChatId();endAfter();if(same)startCall();};
+  window.callAgain=()=>{if(recT)cancelVoice();const same=after?.cid===getChatId(),video=after?.video;endAfter();if(same)startCall(video);};
   window.voiceAfterCall=()=>{
     if(!after||after.cid!==getChatId())return;
     if(recT){stopVoice();endAfter();return;}   // الضغطة التانية بتبعت
@@ -22,21 +22,21 @@ export function initCalls(app){
     document.getElementById('call-voice').classList.add('on');
     recT=setInterval(()=>{if(getRecorder()?.state==='recording')callStatus(tr('جاري التسجيل...')+' '+fmtSecs(getVoiceSecs()));},300);
   };
-  window.startCall=async()=>{
+  window.startCall=async video=>{
     if(call||!getChatId()||!getPeer()||getPeer().group)return;
-    const c=call=newCall({id:doc(collection(db,'calls')).id,cid:getChatId(),peer:getPeer(),incoming:false});
+    const c=call=newCall({id:doc(collection(db,'calls')).id,cid:getChatId(),peer:getPeer(),incoming:false,video:video===true});
     showCall(c,tr('جاري الاتصال...'));
-    c.stream=await openMic();
-    if(c.stream&&call===c)audioMode(true);
+    c.stream=await openMedia(c.video);
+    if(c.stream&&call===c){audioMode(true,c.video);showLocal(c);}
     if(!c.stream||call!==c){c.stream?.getTracks().forEach(t=>t.stop());if(call===c)finish(c,null,false);return;}
     try{
       const servers=await iceServers(c.cid);
       if(call!==c)return;
       connect(c,servers);
-      const offer=await c.pc.createOffer({offerToReceiveAudio:true});
+      const offer=await c.pc.createOffer({offerToReceiveAudio:true,offerToReceiveVideo:c.video});
       await c.pc.setLocalDescription(offer);
       if(call!==c)return;
-      await setDoc(doc(db,'calls',c.id),{chatId:c.cid,from:getMe().uid,to:c.peer.uid,members:[getMe().uid,c.peer.uid],status:'ringing',offer:offer.sdp,createdAt:serverTimestamp()});
+      await setDoc(doc(db,'calls',c.id),{chatId:c.cid,from:getMe().uid,to:c.peer.uid,members:[getMe().uid,c.peer.uid],status:'ringing',offer:offer.sdp,createdAt:serverTimestamp(),...(c.video&&{video:true})});
       c.ready=true;
       // اتقفلت وإحنا بنكتبها: ما نسيبش الطرف التاني بيرن
       if(call!==c){updateDoc(doc(db,'calls',c.id),{status:'ended'}).catch(()=>{});return;}
@@ -59,11 +59,11 @@ export function initCalls(app){
     const c=call;
     if(!c?.incoming||c.answering)return;
     c.answering=true;ringSound(false);clearTimeout(c.ringLimit);
-    c.stream=await openMic();
+    c.stream=await openMedia(c.video);
     if(call!==c){c.stream?.getTracks().forEach(t=>t.stop());return;}
     // من غير ميكروفون نسيبها ترن، يمكن يسمح ويرد تاني
     if(!c.stream){c.answering=false;c.ringLimit=setTimeout(()=>finish(c,null,false),RING_MS);return;}
-    c.answered=true;audioMode(true);showCall(c,tr('جاري الاتصال...'));
+    c.answered=true;audioMode(true,c.video);showCall(c,tr('جاري الاتصال...'));showLocal(c);
     try{
       const servers=await iceServers(c.cid);
       if(call!==c)return;
@@ -85,6 +85,29 @@ export function initCalls(app){
     if(!t)return;
     t.enabled=!t.enabled;
     document.getElementById('call-mute').classList.toggle('on',!t.enabled);
+  };
+  window.toggleCallCam=()=>{
+    const t=call?.stream?.getVideoTracks()[0];
+    if(!t)return;
+    t.enabled=!t.enabled;
+    document.getElementById('call-cam').classList.toggle('on',!t.enabled);
+  };
+  // أمامية ⇄ خلفية من غير ما المكالمة تتقطع
+  window.flipCallCam=async()=>{
+    const c=call,old=c?.stream?.getVideoTracks()[0],sender=c?.pc?.getSenders().find(s=>s.track===old);
+    if(!old||!sender||c.flipping)return;
+    c.flipping=true;
+    const face=c.face==='environment'?'user':'environment',enabled=old.enabled;
+    old.stop();   // موبايلات كتير ما بتفتحش الكاميرتين مع بعض
+    let track;
+    try{track=(await navigator.mediaDevices.getUserMedia({video:camera(face)})).getVideoTracks()[0];c.face=face;}
+    catch(e){try{track=(await navigator.mediaDevices.getUserMedia({video:camera(c.face||'user')})).getVideoTracks()[0];}catch(_){}}
+    c.flipping=false;
+    if(!track)return;
+    if(call!==c||c.done){track.stop();return;}
+    track.enabled=enabled;
+    c.stream.removeTrack(old);c.stream.addTrack(track);
+    await sender.replaceTrack(track);showLocal(c);
   };
   window.hangUp=()=>{
     const c=call;
@@ -129,12 +152,19 @@ function ringSound(on,freq){
 let after=null,recT=null,spk=false;
 const phoneAudio=()=>typeof window.GchatApp?.callAudio==='function';
 const btn=(id,on)=>{document.getElementById(id).style.display=on?'':'none';};
-function audioMode(on){spk=false;document.getElementById('call-spk').classList.remove('on');if(phoneAudio())GchatApp.callAudio(on);}
+// الفيديو: السبيكر شغال من الأول، وده كمان بيوقف قفل الشاشة بحساس القرب ويسيبها منورة
+function audioMode(on,video){
+  spk=!!(on&&video);document.getElementById('call-spk').classList.remove('on');
+  if(!phoneAudio())return;
+  GchatApp.callAudio(on);
+  if(spk)GchatApp.speaker(true);
+}
 // محدش رد: نعرض رسالة صوتية أو محاولة تانية بدل ما الشاشة تختفي
 function showAfter(c,message){
-  after={cid:c.cid,peer:c.peer};
+  after={cid:c.cid,peer:c.peer,video:c.video};
+  videoScreen(null);
   callStatus(message);
-  for(const id of ['call-spk','call-answer','call-mute','call-end'])btn(id,false);
+  for(const id of ['call-spk','call-cam','call-flip','call-answer','call-mute','call-end'])btn(id,false);
   for(const id of ['call-voice','call-again','call-close'])btn(id,true);
   document.getElementById('call-voice-l').textContent=tr('رسالة صوتية');
   document.getElementById('call-close-l').textContent=tr('إغلاق');
@@ -151,7 +181,11 @@ export function endAfter(){
 function showCall(c,status){
   endAfter();
   btn('call-end',true);
-  btn('call-spk',phoneAudio()&&!(c.incoming&&!c.answered));
+  // مكالمة الفيديو صوتها على السماعة الخارجية لوحده
+  btn('call-spk',phoneAudio()&&!c.video&&!(c.incoming&&!c.answered));
+  videoScreen(c);
+  for(const id of ['call-cam','call-flip'])btn(id,c.video&&!(c.incoming&&!c.answered));
+  document.getElementById('call-cam').classList.remove('on');
   document.getElementById('call-av').innerHTML=avatar(c.peer,gl(c.peer.name));
   document.getElementById('call-nm').textContent=c.peer.name||'';
   callStatus(status);
@@ -164,15 +198,21 @@ function showCall(c,status){
 }
 const callStatus=s=>{document.getElementById('call-st').textContent=s;};
 
-async function openMic(){
-  try{return await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
-  catch(e){showNotif(tr('لازم تسمح بالميكروفون علشان المكالمة'),'error');return null;}
+const camera=face=>({facingMode:face,width:{ideal:640},height:{ideal:480},frameRate:{ideal:24}});
+function videoScreen(c){document.getElementById('call-ov').classList.toggle('video',!!c?.video);}
+function showLocal(c){const v=document.getElementById('call-local');v.srcObject=c.video?c.stream:null;v.style.transform=c.face==='environment'?'':'scaleX(-1)';if(c.video)v.play?.().catch(()=>{});}
+async function openMedia(video){
+  try{return await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},...(video&&{video:camera('user')})});}
+  catch(e){showNotif(tr(video?'لازم تسمح بالكاميرا والميكروفون علشان مكالمة الفيديو':'لازم تسمح بالميكروفون علشان المكالمة'),'error');return null;}
 }
 // يجهز الاتصال: الميكروفون + المسارات اللي هتتبعت للطرف التاني
 function connect(c,servers){
   const pc=c.pc=new RTCPeerConnection({iceServers:servers});
   c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
-  pc.ontrack=e=>{const a=document.getElementById('call-audio');a.srcObject=e.streams[0];a.play().catch(()=>{});};
+  pc.ontrack=e=>{
+    const a=document.getElementById('call-audio');a.srcObject=e.streams[0];a.play().catch(()=>{});
+    if(c.video){const v=document.getElementById('call-remote');v.srcObject=e.streams[0];v.play().catch(()=>{});}
+  };
   pc.onicecandidate=e=>{if(e.candidate){c.outbox.push(JSON.stringify(e.candidate));sendIce(c);}};
   pc.onconnectionstatechange=()=>{
     if(call!==c)return;
@@ -234,10 +274,10 @@ async function incoming(id,d){
   const age=Date.now()-(d.createdAt?.toMillis?.()??Date.now());
   if(age>STALE_MS||call?.id===id||PEOPLE_BLOCKED().includes(d.from))return;
   if(call){updateDoc(doc(db,'calls',id),{status:'busy'}).catch(()=>{});return;}
-  const c=call=newCall({id,cid:d.chatId,offer:d.offer,incoming:true,silent:isMuted(d.chatId),peer:{uid:d.from,name:''}});
+  const c=call=newCall({id,cid:d.chatId,offer:d.offer,video:d.video===true,incoming:true,silent:isMuted(d.chatId),peer:{uid:d.from,name:''}});
   c.peer=await userOf(d.from).catch(()=>null)||c.peer;
   if(call!==c)return;
-  showCall(c,tr('مكالمة صوتية واردة'));ringSound(true,660);
+  showCall(c,tr(c.video?'مكالمة فيديو واردة':'مكالمة صوتية واردة'));ringSound(true,660);
   watchCall(c);
   c.ringLimit=setTimeout(()=>finish(c,null,false),RING_MS);
   answerIfAsked();
@@ -260,7 +300,7 @@ function finish(c,message,write=true,status='ended',noAnswer=false){
   c.pc?.close();
   if(call!==c)return;
   call=null;ringSound(false);audioMode(false);
-  document.getElementById('call-audio').srcObject=null;
+  for(const id of ['call-audio','call-remote','call-local'])document.getElementById(id).srcObject=null;
   if(noAnswer&&!c.incoming&&!c.answered&&c.cid===getChatId()){showAfter(c,message);return;}
   document.getElementById('call-ov').classList.remove('show');
   if(message)showNotif(message,'info');

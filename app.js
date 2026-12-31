@@ -6,10 +6,10 @@ import { getMessaging, getToken, deleteToken, isSupported } from "https://www.gs
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
 
 
-import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=25033e97";
-import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=1172d003";
-import { initPresence, startPresence, stopPresence, goOffline, watchPeer, unwatchPeer, refreshPeer } from "./presence.js?v=3d1601e6";
-import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=b30c5732";
+import { initNotifications, pushSerial, releaseLinks, forgetScreen, setupFCM, removePush, openChatFromLink, kvSet } from "./notifications.js?v=14cda788";
+import { initCalls, endAfter, listenForCalls, leaveCall, stopListening } from "./calls.js?v=6995ade5";
+import { initPresence, startPresence, stopPresence, goOffline, watchPeer, unwatchPeer, refreshPeer } from "./presence.js?v=d6415d7a";
+import { LANG, LOCALE, SEP, tr, show } from "./i18n.js?v=248676c8";
 window.setLang=l=>{
   localStorage.setItem('gchat-lang',l);
   if(!me)return location.reload();
@@ -79,6 +79,13 @@ async function userOf(uid){
 }
 const PEOPLE_BLOCKED=()=>mySet.blocked||[];
 const isMuted=cid=>(mySet.muted?.[cid]||0)>Date.now();
+const isPinned=cid=>!!mySet.pinned?.includes(cid);
+const pinLabel=cid=>tr(isPinned(cid)?'📌 إلغاء تثبيت المحادثة':'📌 تثبيت المحادثة');
+function togglePin(cid){
+  const list=mySet.pinned||[];
+  if(!list.includes(cid)&&list.length>=5){showNotif(tr('أقصى عدد 5 محادثات مثبتة'),'info');return;}
+  return saveSettings({pinned:list.includes(cid)?list.filter(x=>x!==cid):[...list,cid]});
+}
 function inQuiet(now=new Date()){
   const q=mySet.quiet;if(!q?.on||q.from===q.to)return false;
   const t=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
@@ -94,10 +101,10 @@ const cut=(t,n=200)=>{const a=Array.from(String(t||''));return a.length>n?a.slic
 const expired=m=>!!m.expireAt&&m.expireAt.toMillis()<=Date.now();
 const HIDDEN='⏱️ رسالة تختفي';
 // ملخص الرسالة للرد والتثبيت (نص الرسالة المختفية ما يتنسخش)
-const summary=m=>m.disappearAt?HIDDEN:m.type==='call'?'📞 مكالمة صوتية':m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.type==='file'?cut('📎 '+m.fileName):cut(m.text);
+const summary=m=>m.disappearAt?HIDDEN:m.type==='call'?(m.video?'📹 مكالمة فيديو':'📞 مكالمة صوتية'):m.type==='image'?'📷 صورة':m.type==='audio'?'🎤 رسالة صوتية':m.type==='file'?cut('📎 '+m.fileName):cut(m.text);
 
 let me=null,chatId=null,otherUser=null,msgUnsub=null,cvUnsub=null;
-let allCvs=[],pendImg=null,toastT=null;
+let allCvs=[],pendImgs=[],toastT=null;
 let replyTo=null,ctxMsgId=null,ctxMsgData=null;
 let chatData={},groupDraft=[];
 let mySet={},setUnsub=null,editing=null,fwdMsg=null,msgLimit=100,hits=[],hitAt=0,subscribeMsgs=null;
@@ -355,6 +362,7 @@ function renderCvs(cvs){
   // محادثة «اتحذفت عندي» تفضل مخفية لحد ما توصل رسالة جديدة
   cvs=cvs.filter(c=>!(c.lastTime&&c.hiddenPreview?.[me.uid]===`gone:${c.lastTime.toMillis()}`));
   if(!cvs.length){el.innerHTML=`<div style="text-align:center;padding:28px;color:var(--muted);font-size:13px">${tr('لا توجد محادثات')}<br><small>${tr('ابدأ محادثة جديدة 👆')}</small></div>`;return;}
+  cvs=[...cvs].sort((a,b)=>isPinned(b.id)-isPinned(a.id));   // المثبتة الأول، والباقي بترتيب آخر رسالة
   el.innerHTML=cvs.map(c=>{
     const u=c.ou,color=gc(u.uid),time=c.lastTime?fmt(c.lastTime.toDate()):'';
     // unread = messages from other user that I haven't read
@@ -367,7 +375,7 @@ function renderCvs(cvs){
         <div class="ci-prev" style="${hasUnread?'color:var(--text);font-weight:600':''}">${esc(c.hiddenPreview?.[me.uid]&&c.hiddenPreview[me.uid]===c.lastTime?.toMillis()?'':show(c.lastMsg)||tr('ابدأ المحادثة...'))}</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
-        <div class="ci-time">${isMuted(c.id)?'<span class="ci-mute">🔕</span> ':''}${time}</div>
+        <div class="ci-time">${isPinned(c.id)?'<span class="ci-pin">📌</span> ':''}${isMuted(c.id)?'<span class="ci-mute">🔕</span> ':''}${time}</div>
         <div class="ci-badge ${hasUnread?'show':''}">${unread>99?'99+':unread}</div>
       </div>
     </div>`;
@@ -384,8 +392,9 @@ async function listMenu(cid){
   if(!c||askDone)return;
   const group=c.ou.group,leave=group&&c.admin!==me.uid;
   const label=leave?tr('🚪 الخروج من المجموعة'):group?tr('🗑️ حذف المجموعة للجميع'):tr('🗑️ حذف المحادثة عند الطرفين');
-  const pick=await ask(c.ou.name,'',[{label:tr('حذف المحادثة عندي بس'),value:'mine'},{label,value:'yes',danger:true}]);
+  const pick=await ask(c.ou.name,'',[{label:pinLabel(cid),value:'pin'},{label:tr('حذف المحادثة عندي بس'),value:'mine'},{label,value:'yes',danger:true}]);
   if(!pick)return;
+  if(pick==='pin')return togglePin(cid);
   if(pick==='mine')return removeForMe(cid);
   const text=leave?tr('مش هتشوف رسائلها بعد كده.'):group?tr('كل الرسائل والملفات هتتمسح عند كل الأعضاء ومفيش استرجاع.'):tr('كل الرسائل والملفات هتتمسح عندك وعند الطرف التاني ومفيش استرجاع.');
   const title=leave?tr('الخروج من المجموعة؟'):group?tr('حذف المجموعة؟'):tr('حذف المحادثة؟');
@@ -422,7 +431,7 @@ contactsEl.addEventListener('click',e=>{
 // ─── OPEN CHAT ─────────────────────────────────────────────
 // كل حاجة تخص المحادثة السابقة (مسودة، رد، صورة، تسجيل) تتمسح عشان ما تروحش لشخص تاني
 function resetComposer(){
-  endAfter();cancelVoice();closeSearch(true);pendImg=null;replyTo=null;editing=null;msgLimit=100;ctxMsgId=null;ctxMsgData=null;
+  endAfter();cancelVoice();closeSearch(true);pendImgs=[];replyTo=null;editing=null;msgLimit=100;ctxMsgId=null;ctxMsgData=null;
   document.getElementById('img-prev-wrap').classList.remove('show');
   document.getElementById('reply-bar').classList.remove('show');
   document.getElementById('ctx-menu').classList.remove('show');
@@ -498,7 +507,7 @@ window.openChat=async(cid,oid)=>{
     setHeader(other.name,sub,gc(oid),gl(other.name),other.photo);watchPeer(oid,sub);
   }
   applyBlocked();
-  document.getElementById('call-btn').style.display=group?'none':'';
+  for(const id of ['call-btn','video-btn'])document.getElementById(id).style.display=group?'none':'';
   document.getElementById('empty').style.display='none';
   const ac=document.getElementById('active-chat');
   ac.style.display='flex';
@@ -654,8 +663,8 @@ function renderMsgs(msgs){
     let bubble='';
     if(m.type==='call'){
       const missed=m.outcome!=='answered';
-      const label={answered:isMe?'مكالمة صادرة':'مكالمة واردة',missed:isMe?'لم يتم الرد':'مكالمة فائتة',declined:'مكالمة مرفوضة',busy:isMe?'كان في مكالمة تانية':'مكالمة فائتة'}[m.outcome]||'مكالمة صوتية';
-      bubble=`<div class="mb" ${mb}><button class="call-row" data-act="callback" title="${tr('اتصل تاني')}">${missed?'📵':'📞'} <b>${tr(label)}</b>${m.outcome==='answered'?`<span>${fmtSecs(Number(m.duration)||0)}</span>`:''}</button>${te}</div>`;
+      const label={answered:isMe?'مكالمة صادرة':'مكالمة واردة',missed:isMe?'لم يتم الرد':'مكالمة فائتة',declined:'مكالمة مرفوضة',busy:isMe?'كان في مكالمة تانية':'مكالمة فائتة'}[m.outcome]||(m.video?'مكالمة فيديو':'مكالمة صوتية');
+      bubble=`<div class="mb" ${mb}><button class="call-row" data-act="callback"${m.video?' data-video="1"':''} title="${tr('اتصل تاني')}">${missed?'📵':m.video?'📹':'📞'} <b>${tr(label)}</b>${m.outcome==='answered'?`<span>${fmtSecs(Number(m.duration)||0)}</span>`:''}</button>${te}</div>`;
     }else if(m.type==='image'){
       bubble=`<div class="mb mimg-b" ${mb}>${who}${replyHtml}<img class="mimg" src="${esc(safeUrl(m.imageUrl))}" data-act="zoom" loading="lazy"/>${te}</div>`;
     }else if(m.type==='file'){
@@ -713,7 +722,7 @@ document.getElementById('msgs').addEventListener('click',e=>{
   const {act,target,emoji}=el.dataset,m=window._msgs?.[target];
   if(act==='goto')scrollToMsg(target);
   else if(act==='react')toggleReact(target,emoji);
-  else if(act==='callback')startCall();
+  else if(act==='callback')startCall(!!el.dataset.video);
   else if(act==='zoom')openLbox(el.getAttribute('src'));
   else if(act==='play'&&safeUrl(m?.audioUrl))playAudio(safeUrl(m.audioUrl),el);
   else if(act==='download'&&safeUrl(m?.fileUrl))downloadFile(safeUrl(m.fileUrl),m.fileName||'file');
@@ -964,6 +973,7 @@ window.openChatMenu=()=>{
   if(!group&&otherUser.about)html+=`<p dir="auto">${esc(otherUser.about)}</p>`;
   const timed=disappearSecs>0&&document.querySelector(`.disap-opt[data-val="${disappearSecs}"]`);
   html+=button('⏱️ '+tr('رسائل تختفي')+(timed?' ('+timed.textContent+')':''),'timer');
+  html+=button(pinLabel(chatId),'pin');
   if(isMuted(chatId))html+=button(tr('🔔 إلغاء الكتم'),'unmute');
   else html+=button(tr('🔕 كتم 8 ساعات'),'mute8')+button(tr('🔕 كتم أسبوع'),'mute7d')+button(tr('🔕 كتم على طول'),'mutex');
   if(!group)html+=button(PEOPLE_BLOCKED().includes(otherUser.uid)?tr('إلغاء الحظر'):tr('⛔ حظر'),'block',!PEOPLE_BLOCKED().includes(otherUser.uid));
@@ -1015,6 +1025,8 @@ document.getElementById('cm-body').addEventListener('click',async e=>{
     const mutes={mute8:8*36e5,mute7d:7*864e5,mutex:100*365*864e5,unmute:0};
     if(act==='timer'){
       closeModal('chat-modal');openDisappear();
+    }else if(act==='pin'){
+      closeModal('chat-modal');await togglePin(cid);
     }else if(act in mutes){
       closeModal('chat-modal');
       const muted={...mySet.muted};
@@ -1242,7 +1254,7 @@ window.cancelReply=()=>{
 
 // زر الإرسال يظهر لما يكون فيه نص أو صورة، وغير كده الميكروفون والكاميرا
 function syncComposer(){
-  const has=!!pendImg||document.getElementById('txt').value.trim().length>0;
+  const has=pendImgs.length>0||document.getElementById('txt').value.trim().length>0;
   document.querySelector('.inp-row2').classList.toggle('has-text',has);
 }
 
@@ -1305,7 +1317,7 @@ async function postMessage(to,fields,preview){
 }
 
 window.send=async()=>{
-  if(pendImg){sendImg();return;}
+  if(pendImgs.length){sendImg();return;}
   const inp=document.getElementById('txt'),text=inp.value.trim();
   if(!text||!chatId||!otherUser)return;
   if(text.length>10000){showNotif(tr('الرسالة أطول من 10000 حرف'),'error');return;}
@@ -1323,15 +1335,15 @@ window.send=async()=>{
   }
 };
 
-function upload(path,blob,failText,done){
+function upload(path,blob,failText,done,settled=()=>{}){
   const bar=document.getElementById('upbar');
   const task=uploadBytesResumable(ref(storage,path),blob,{contentType:blob.type||'application/octet-stream'});
-  const fail=e=>{console.warn('upload',e);showNotif(failText,'error');bar.style.width='0%';};
+  const fail=e=>{console.warn('upload',e);showNotif(failText,'error');bar.style.width='0%';settled();};
   task.on('state_changed',
     s=>{bar.style.width=(s.bytesTransferred/s.totalBytes*100)+'%';},
     fail,
     async()=>{
-      try{await done(await getDownloadURL(task.snapshot.ref));bar.style.width='0%';}
+      try{await done(await getDownloadURL(task.snapshot.ref));bar.style.width='0%';settled();}
       catch(e){fail(e);}
     });
 }
@@ -1348,26 +1360,30 @@ window.resize=el=>{
 };
 
 // ─── IMAGE ─────────────────────────────────────────────────
+function showPending(files){
+  pendImgs=files;
+  document.getElementById('img-prev').src=URL.createObjectURL(files[0]);
+  document.getElementById('img-prev-txt').textContent=files.length>1?`${tr('صور جاهزة')}: ${files.length}`:tr('صورة جاهزة');
+  document.getElementById('img-prev-wrap').classList.add('show');syncComposer();
+}
 window.handleImg=inp=>{
-  const file=inp.files[0];if(!file)return;
-  if(file.size>5*1024*1024){showNotif(tr('الصورة أكبر من 5MB'),'error');return;}
-  pendImg=file;
-  const r=new FileReader();
-  r.onload=e=>{document.getElementById('img-prev').src=e.target.result;document.getElementById('img-prev-wrap').classList.add('show');syncComposer();};
-  r.readAsDataURL(file);inp.value='';
+  let files=[...inp.files];inp.value='';
+  if(files.some(f=>f.size>5*1024*1024)){showNotif(tr('الصورة أكبر من 5MB'),'error');files=files.filter(f=>f.size<=5*1024*1024);}
+  if(files.length>10){showNotif(tr('أقصى عدد 10 صور في المرة'),'info');files=files.slice(0,10);}
+  if(files.length)showPending(files);
 };
 
-window.cancelImg=()=>{pendImg=null;document.getElementById('img-prev-wrap').classList.remove('show');syncComposer();};
+window.cancelImg=()=>{pendImgs=[];document.getElementById('img-prev-wrap').classList.remove('show');syncComposer();};
 
-function sendImg(){
-  if(!pendImg||!chatId||!otherUser)return;
-  const file=pendImg,to=target();
-  if(file.size>10*1024*1024){showNotif(tr('الصورة أكبر من 10MB'),'error');return;}
-  pendImg=null;syncComposer();
-  document.getElementById('img-prev-wrap').classList.remove('show');
-  cancelReply();snd('send');
-  upload(`chats/${to.cid}/${Date.now()}_${file.name}`,file,tr('فشل رفع الصورة'),
-    url=>postMessage(to,{type:'image',imageUrl:url},'📷 صورة'));
+// واحدة ورا التانية علشان توصل بنفس الترتيب؛ الرد بيتعلق على أول صورة بس
+async function sendImg(){
+  if(!pendImgs.length||!chatId||!otherUser)return;
+  const files=pendImgs,to=target();
+  cancelImg();cancelReply();snd('send');
+  for(const [i,file] of files.entries()){
+    await new Promise(next=>upload(`chats/${to.cid}/${Date.now()}_${i}_${file.name}`,file,tr('فشل رفع الصورة'),
+      url=>postMessage({...to,reply:i?null:to.reply},{type:'image',imageUrl:url},'📷 صورة'),next));
+  }
 }
 
 // ─── VOICE MESSAGES ────────────────────────────────────────
@@ -1559,10 +1575,7 @@ window.capturePhoto=()=>{
   canvas.getContext('2d').drawImage(video,0,0);
   canvas.toBlob(blob=>{
     if(!blob)return;
-    pendImg=new File([blob],'photo_'+Date.now()+'.jpg',{type:'image/jpeg'});
-    const url=URL.createObjectURL(blob);
-    document.getElementById('img-prev').src=url;
-    document.getElementById('img-prev-wrap').classList.add('show');
+    showPending([new File([blob],'photo_'+Date.now()+'.jpg',{type:'image/jpeg'})]);
     closeCamera();
   },'image/jpeg',0.92);
 };
