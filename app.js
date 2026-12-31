@@ -769,18 +769,19 @@ window.showCtx=(e,msgId)=>{
   ctxMsgId=msgId;
   ctxMsgData=window._msgs?.[msgId];
   const menu=document.getElementById('ctx-menu');
-  menu.style.top=Math.min(e.clientY,window.innerHeight-330)+'px';
-  menu.style.left=Math.min(e.clientX,window.innerWidth-180)+'px';
   menu.querySelectorAll('.live-only').forEach(i=>i.style.display=ctxMsgData?.deleted?'none':'');
   const m=ctxMsgData;
   if(m&&!m.deleted){
-    if(m.type!=='text'||m.disappearAt)document.getElementById('ctx-copy').style.display='none';
+    if(m.type!=='text')document.getElementById('ctx-copy').style.display='none';
     if(!canEdit(m))document.getElementById('ctx-edit').style.display='none';
     if(m.disappearAt||m.type==='call')document.getElementById('ctx-fwd').style.display='none';
   }
   // الإبلاغ عن رسالة حد تاني بس
   document.getElementById('ctx-report').style.display=m&&!m.deleted&&m.type!=='call'&&m.senderId!==me.uid?'':'none';
   menu.classList.add('show');
+  // المكان بيتحسب بعد ما القايمة تظهر، على حسب عدد الخيارات
+  menu.style.top=Math.max(8,Math.min(e.clientY,window.innerHeight-menu.offsetHeight-8))+'px';
+  menu.style.left=Math.max(8,Math.min(e.clientX,window.innerWidth-menu.offsetWidth-8))+'px';
 };
 window.touchCtx=(e,msgId)=>{
   touchHold=setTimeout(()=>showCtx({clientX:e.touches[0].clientX,clientY:e.touches[0].clientY,preventDefault:()=>{}},msgId),500);
