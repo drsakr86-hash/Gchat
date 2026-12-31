@@ -5,7 +5,9 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { deleteAccount } from '../functions/account.js';
 
-const db = getFirestore(initializeApp({ projectId: 'demo-gchat' }, 'account'));
+// Its own project: rules.test.js wipes demo-gchat while this file runs.
+process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8085';
+const db = getFirestore(initializeApp({ projectId: 'demo-gchat-account' }, 'account'));
 const url = p => `https://firebasestorage.googleapis.com/v0/b/x/o/${encodeURIComponent(p)}?alt=media`;
 
 test('deleting an account removes what the person sent and nothing of the others', async () => {
