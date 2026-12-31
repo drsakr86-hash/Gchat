@@ -428,3 +428,4 @@ body.en .back-btn{transform:scaleX(-1)}
 .ch-dot{display:none}
 .ch-dot.on{display:block}
 .ci-dot{display:none}
+#ch-nm.timed::after{content:' ⏱️';font-size:11px}

@@ -962,6 +962,8 @@ window.openChatMenu=()=>{
   document.getElementById('cm-title').textContent=group?`👥 ${chatData.name}`:otherUser.name;
   let html='';
   if(!group&&otherUser.about)html+=`<p dir="auto">${esc(otherUser.about)}</p>`;
+  const timed=disappearSecs>0&&document.querySelector(`.disap-opt[data-val="${disappearSecs}"]`);
+  html+=button('⏱️ '+tr('رسائل تختفي')+(timed?' ('+timed.textContent+')':''),'timer');
   if(isMuted(chatId))html+=button(tr('🔔 إلغاء الكتم'),'unmute');
   else html+=button(tr('🔕 كتم 8 ساعات'),'mute8')+button(tr('🔕 كتم أسبوع'),'mute7d')+button(tr('🔕 كتم على طول'),'mutex');
   if(!group)html+=button(PEOPLE_BLOCKED().includes(otherUser.uid)?tr('إلغاء الحظر'):tr('⛔ حظر'),'block',!PEOPLE_BLOCKED().includes(otherUser.uid));
@@ -1011,7 +1013,9 @@ document.getElementById('cm-body').addEventListener('click',async e=>{
   modalError('cm-err','');
   try{
     const mutes={mute8:8*36e5,mute7d:7*864e5,mutex:100*365*864e5,unmute:0};
-    if(act in mutes){
+    if(act==='timer'){
+      closeModal('chat-modal');openDisappear();
+    }else if(act in mutes){
       closeModal('chat-modal');
       const muted={...mySet.muted};
       if(mutes[act])muted[cid]=Date.now()+mutes[act];else delete muted[cid];   // Firestore يرفض undefined
@@ -1262,20 +1266,20 @@ window.handleTyping=el=>{
 };
 
 // ─── DISAPPEAR ─────────────────────────────────────────────
-window.openDisappear=()=>document.getElementById('disap-modal').classList.add('show');
+const markOpt=()=>document.querySelectorAll('.disap-opt').forEach(b=>b.classList.toggle('active',parseInt(b.dataset.val)===disappearSecs));
+window.openDisappear=()=>{markOpt();document.getElementById('disap-modal').classList.add('show');};
 
 window.setDisappear=async(secs)=>{
   disappearSecs=secs;
-  document.querySelectorAll('.disap-opt').forEach(b=>b.classList.toggle('active',parseInt(b.dataset.val)===secs));
+  markOpt();
   if(chatId)await updateDoc(doc(db,'conversations',chatId),{disappearAfter:secs});
   updateDisappearBtn();
   document.getElementById('disap-modal').classList.remove('show');
 };
 
+// الزرار بقى في قايمة ⋮، فالعلامة جنب الاسم هي اللي بتقول إن الرسائل بتختفي
 function updateDisappearBtn(){
-  const btn=document.getElementById('disap-btn');
-  btn.classList.toggle('active',disappearSecs>0);
-  btn.title=disappearSecs>0?`${tr('رسائل تختفي بعد')} ${fmtSecs(disappearSecs)}`:tr('رسائل تختفي');
+  document.getElementById('ch-nm').classList.toggle('timed',disappearSecs>0);
 }
 
 // ─── SEND ──────────────────────────────────────────────────

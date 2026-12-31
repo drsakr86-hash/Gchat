@@ -78,6 +78,12 @@ def main():
         check('search with no match highlights nothing', page.locator('.mrow.hit').count() == 0)
         page.click('#srch-bar button[onclick="closeSearch()"]')
 
+        check('the header has no timer button', page.locator('#disap-btn').count() == 0)
+        chatmenu('timer'); page.click('.disap-opt[data-val="300"]'); wait()
+        check('the timer is set from the menu and marked by the name', doc('conversations/bob_me')['disappearAfter'] == 300 and page.locator('#ch-nm.timed').count() == 1)
+        chatmenu('timer'); check('the chosen time is highlighted', page.locator('.disap-opt.active[data-val="300"]').count() == 1)
+        page.click('.disap-opt[data-val="0"]'); wait()
+        check('turning it off removes the mark', page.locator('#ch-nm.timed').count() == 0)
         page.click('#chat-menu-btn')
         check("the other person's note is shown as text", '<b>hi</b>' in page.inner_text('#cm-body'))
         shot(page, 'ar-chat-menu')
