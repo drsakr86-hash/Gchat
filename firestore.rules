@@ -163,6 +163,17 @@ service cloud.firestore {
           && d.admin is string && d.admin in d.members && d.joinedAt is map;
       }
       function touched() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      // joinedAt decides what a member may read: it is set by the server clock when someone is added
+      // (one person per write) and never changes while they stay.
+      function joinDatesOk() {
+        let added = request.resource.data.members.removeAll(resource.data.members);
+        let dates = request.resource.data.joinedAt.diff(resource.data.joinedAt);
+        return !dates.removedKeys().hasAny(request.resource.data.members)
+          && (added.size() == 0
+              ? dates.addedKeys().size() == 0 && dates.changedKeys().size() == 0
+              : added.size() == 1 && request.resource.data.joinedAt[added[0]] == request.time
+                  && dates.addedKeys().union(dates.changedKeys()).hasOnly(added));
+      }
       // "Delete for me" of the last message: each member hides only their own list preview.
       function previewOk() {
         return !touched().hasAny(['hiddenPreview'])
@@ -192,7 +203,7 @@ service cloud.firestore {
         && (touched().hasOnly(chatFields())
             || (isGroup() && resource.data.admin == uid() && uid() in request.resource.data.members
                 && validGroup(request.resource.data)
-                && touched().hasOnly(['name', 'members', 'joinedAt']))
+                && touched().hasOnly(['name', 'members', 'joinedAt']) && joinDatesOk())
             || (isGroup() && leaving()));
       // Deleting a whole chat is done by the deleteChat Cloud Function only.
 

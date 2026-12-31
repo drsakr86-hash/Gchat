@@ -180,6 +180,24 @@ test('only the admin renames, adds and removes; a member may only leave', async 
   await ok(updateDoc(doc(b, G), { members: arrayRemove('b') }));
   await no(getDoc(doc(b, G)));
 });
+test('join dates come from the server and cannot be rewritten', async () => {
+  await seedGroup();
+  const early = Timestamp.fromMillis(0);
+  await no(updateDoc(doc(a, G), { 'joinedAt.b': early }));
+  await no(updateDoc(doc(a, G), { 'joinedAt.b': serverTimestamp() }));
+  await no(updateDoc(doc(a, G), { 'joinedAt.b': deleteField() }));
+  await no(updateDoc(doc(a, G), { members: arrayUnion('x'), 'joinedAt.x': early }));
+  await no(updateDoc(doc(a, G), { members: arrayUnion('x') }));
+  await no(updateDoc(doc(a, G), { members: arrayUnion('x'), 'joinedAt.x': serverTimestamp(), 'joinedAt.b': early }));
+  await no(updateDoc(doc(a, G), { members: arrayUnion('x', 'y'), 'joinedAt.x': serverTimestamp(), 'joinedAt.y': serverTimestamp() }));
+  await no(updateDoc(doc(a, G), { 'joinedAt.x': early }));
+  // Someone who left and is added again starts from now, not from the old date.
+  await ok(updateDoc(doc(b, G), { members: arrayRemove('b') }));
+  await no(updateDoc(doc(a, G), { members: arrayUnion('b') }));
+  await ok(updateDoc(doc(a, G), { members: arrayUnion('b'), 'joinedAt.b': serverTimestamp() }));
+  await no(since(b, 5000));
+});
+
 test('a leaving admin must hand over to someone who stays', async () => {
   await seedGroup();
   await no(updateDoc(doc(a, G), { members: arrayRemove('a') }));

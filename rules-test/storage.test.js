@@ -16,7 +16,18 @@ before(async () => {
 after(() => env.cleanup());
 beforeEach(async () => {
   await env.clearStorage();
-  await env.withSecurityRulesDisabled(async c => { await uploadBytes(ref(c.storage(), 'chats/a1_b2/photo.jpg'), data, type('.jpg')); });
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c => {
+    await setDoc(doc(c.firestore(), 'conversations/a1_b2'), { members: ['a1', 'b2'] });
+    await uploadBytes(ref(c.storage(), 'chats/a1_b2/photo.jpg'), data, type('.jpg'));
+  });
+});
+
+test('a chat id containing your user id is not enough: the conversation must exist', async () => {
+  await no(uploadBytes(ref(a, 'chats/a1_zz/1.jpg'), data, type('.jpg')));
+  await no(uploadBytes(ref(a, 'chats/a1_zz/files/1.pdf'), data, type('.pdf')));
+  await env.withSecurityRulesDisabled(c => uploadBytes(ref(c.storage(), 'chats/a1_zz/old.jpg'), data, type('.jpg')));
+  await no(getBytes(ref(a, 'chats/a1_zz/old.jpg')));
 });
 
 test('both members upload the way the app does, and open each other\'s files', async () => {
